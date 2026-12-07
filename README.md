@@ -111,19 +111,22 @@ into the post: edit it so the line for a role has the emote followed by @mention
 :dps:  @name4 @name5
 ```
 
-In the event's thread, `/pingchosen` replies with those lines and pings everyone on them.
-`/remind minutes:30` does the same 30 minutes before the post's start time. You can set it before anyone
-is chosen: both read the post when they fire, so picks made after you set a reminder are included, and if
-the time comes with no one chosen, the reminder stays pending and goes out as soon as an edit to the post
-chooses someone (it's dropped once the event has been over for longer than `KEEP_AFTER_START_HOURS`). It's
-sent once. If the time has already passed but the event hasn't started, it goes out as soon as someone is
-chosen. A line counts if it has an emote and at least one user mention; an emote with no names is an open
-role and is skipped. Someone mentioned on a line without an emote has no role (they're mentioned for
-another reason, such as the host in the header), so they aren't pinged. Names must be real mentions (not
-plain text or role mentions). Reminders are kept in
-memory only: restarting the bot drops any that are pending. `/remind` refuses, with an error, "on fill"
-posts and posts without a timestamp (the same case: no fixed start time to count back from), and events
-that have already started.
+In the event's thread, `/pingchosen` replies with those lines and pings everyone on them, plus the host
+(whoever made the post, unless it was a bot). `/remind minutes:30` does the same 30 minutes before the
+post's start time.
+
+A line counts if it has an emote and at least one user mention; an emote with no names is an open role and
+is skipped. Someone mentioned on a line without an emote has no role (they're mentioned for another reason),
+so they aren't pinged as chosen. Names must be real mentions (not plain text or role mentions).
+
+A reminder follows the post: it reads it again whenever it's edited, so you can set it before anyone is
+chosen, and picks or a new start time added later are used. If the time comes, or has already passed, with
+no one chosen, it goes out as soon as an edit chooses someone. It's sent once, and dropped once the event
+starts. Setting a reminder again with the same `minutes` replaces it; different `minutes` give separate
+reminders, but ones that come due together ping only once. Reminders are kept in memory only: restarting
+the bot drops any that are pending. `/remind` refuses, with an error, "on fill" posts and posts without a
+timestamp (the same case: no fixed start time to count back from), and events that have already started;
+a reminder whose post becomes one of those is dropped.
 
 ## Run
 

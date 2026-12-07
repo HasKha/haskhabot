@@ -95,13 +95,21 @@ def chosen_rows(text: str) -> list[tuple[str, list[int]]]:
     return rows
 
 
-def chosen_text(rows: Sequence[tuple[str, Sequence[int]]]) -> str:
-    """One line per role: '<emote> <@a> <@b>'."""
-    return "\n".join(f"{mark} " + " ".join(f"<@{u}>" for u in users) for mark, users in rows)
+def host_id(message: discord.Message) -> int | None:
+    """Who to ping as the event's host along with the chosen: the post's author, unless it's a bot (event bots)."""
+    return None if message.author.bot else message.author.id
 
 
-def reminder_text(timestamp: int, rows: Sequence[tuple[str, Sequence[int]]]) -> str:
-    return f"⏰ Starting <t:{timestamp}:R>!\n" + chosen_text(rows)
+def chosen_text(rows: Sequence[tuple[str, Sequence[int]]], host: int | None = None) -> str:
+    """One line per role: '<emote> <@a> <@b>', then the host's line if there is one."""
+    lines = [f"{mark} " + " ".join(f"<@{u}>" for u in users) for mark, users in rows]
+    if host is not None:
+        lines.append(f"Host: <@{host}>")
+    return "\n".join(lines)
+
+
+def reminder_text(timestamp: int, rows: Sequence[tuple[str, Sequence[int]]], host: int | None = None) -> str:
+    return f"⏰ Starting <t:{timestamp}:R>!\n" + chosen_text(rows, host)
 
 
 class ReactionChannel:

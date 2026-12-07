@@ -12,7 +12,7 @@ from discord import app_commands
 from .mapping import RETRY_SECONDS, Mapping
 from .settings import Config, group_by_list, load_config
 from .events import extract_entry, message_text
-from .signups import ReactionChannel, chosen_rows, chosen_text, format_signups, reminder_text, signup_rows
+from .signups import ReactionChannel, chosen_rows, chosen_text, format_signups, host_id, reminder_text, signup_rows
 
 log = logging.getLogger("haskhabot")
 
@@ -28,9 +28,10 @@ class HaskhaBot(discord.Client):
         self.mappings: list[Mapping] = []
         self.by_channel: dict[int, list[Mapping]] = {}  # source and list channel ids -> the lists using them
         self.reactions: dict[int, ReactionChannel] = {}  # reaction channel id -> its signup reactions
-        self.reminders: set[asyncio.Task] = set()  # held so pending reminders aren't garbage-collected
-        # Reminders that came due with no one chosen yet: post id -> [(thread, start time)], sent once someone is.
-        self.waiting: dict[int, list[tuple[discord.Thread, int]]] = {}
+        # Pending reminders: post id -> minutes before the start -> its task (held so it isn't garbage-collected).
+        self.reminders: dict[int, dict[int, asyncio.Task]] = {}
+        self.edits: dict[int, asyncio.Event] = {}  # post id -> set on its next edit, to wake its reminders
+        self.pinged: dict[int, float] = {}  # post id -> when a reminder last pinged, so due reminders send once
         self.tree = app_commands.CommandTree(self)
 
     def build(self) -> None:
@@ -130,16 +131,18 @@ class HaskhaBot(discord.Client):
             return
         await interaction.response.defer()  # fetching the post can take longer than Discord's 3 seconds
         try:
-            rows = chosen_rows(message_text(await source.fetch_message(thread.id)))
+            message = await source.fetch_message(thread.id)
         except discord.HTTPException:
             log.exception("[%s] Couldn't read the event post for %s", source.id, thread.id)
             await interaction.followup.send("Couldn't read that post.", ephemeral=True)
             return
+        rows = chosen_rows(message_text(message))
         if not rows:
             await interaction.followup.send("No one is chosen on this post yet: put @names beside the emotes.",
                                             ephemeral=True)
             return
-        await interaction.followup.send(chosen_text(rows), allowed_mentions=discord.AllowedMentions(users=True))
+        await interaction.followup.send(chosen_text(rows, host_id(message)),
+                                        allowed_mentions=discord.AllowedMentions(users=True))
 
     async def remind(self, interaction: discord.Interaction, minutes: int) -> None:
         thread = interaction.channel
@@ -163,43 +166,74 @@ class HaskhaBot(discord.Client):
         if error:
             await interaction.followup.send(error, ephemeral=True)
             return
-        fire_at = entry.timestamp - minutes * 60
         # ponytail: in-memory only, so a restart drops pending reminders; persist if that bites.
-        task = asyncio.create_task(self.send_reminder(thread, source, entry.timestamp, fire_at))
-        self.reminders.add(task)
-        task.add_done_callback(self.reminders.discard)
+        posts = self.reminders.setdefault(thread.id, {})
+        replaced = posts.pop(minutes, None)  # the same reminder set twice would ping twice
+        if replaced is not None:
+            replaced.cancel()
+        task = asyncio.create_task(self.run_reminder(thread, source, minutes))
+        posts[minutes] = task
+        task.add_done_callback(lambda t: self.reminder_done(thread.id, minutes, t))
+        fire_at = entry.timestamp - minutes * 60
         when = (f"at <t:{fire_at}:t> (<t:{fire_at}:R>), or as soon as someone is chosen"
                 if fire_at > time.time() else "as soon as someone is chosen")
-        await interaction.followup.send(f"Reminder set: I'll ping the chosen people {when}.")
+        note = f" This replaces the {minutes}-minute reminder already set." if replaced is not None else ""
+        await interaction.followup.send(f"Reminder set: I'll ping the chosen people {when}.{note}")
 
-    async def remind_chosen(self, thread: discord.Thread, timestamp: int, message: discord.Message) -> bool:
-        """Ping the people chosen on the post. False, and nothing sent, if no one is chosen yet."""
-        rows = chosen_rows(message_text(message))
-        if rows:
-            await thread.send(reminder_text(timestamp, rows), allowed_mentions=discord.AllowedMentions(users=True))
-        return bool(rows)
+    def reminder_done(self, post_id: int, minutes: int, task: asyncio.Task) -> None:
+        posts = self.reminders.get(post_id)
+        if posts is not None and posts.get(minutes) is task:  # not a replaced one, whose successor is there now
+            del posts[minutes]
+        if not posts:
+            self.reminders.pop(post_id, None)
+            self.edits.pop(post_id, None)
+            self.pinged.pop(post_id, None)
+        if not task.cancelled() and task.exception() is not None:
+            log.error("Reminder for %s failed", post_id, exc_info=task.exception())
 
-    async def send_reminder(self, thread: discord.Thread, source, timestamp: int, fire_at: int) -> None:
-        await asyncio.sleep(max(fire_at - time.time(), 0))
+    async def run_reminder(self, thread: discord.Thread, source, minutes: int) -> None:
+        """Ping the post's chosen people `minutes` before it starts.
+
+        The post is read again whenever it's edited, so a new start time moves the reminder and picks made
+        since /remind are pinged. Due with no one chosen, it waits for an edit that chooses someone. It's
+        dropped once the event starts or loses its start time, and ends quietly if the post or thread is deleted.
+        """
+        post_id = thread.id
+        said_waiting = False
         try:
-            # Read the post now, not when the command ran, so picks made since then are pinged too.
-            if not await self.remind_chosen(thread, timestamp, await source.fetch_message(thread.id)):
-                log.info("[%s] Reminder for %s is due but no one is chosen: waiting for the post to be edited",
-                         source.id, thread.id)
-                self.waiting.setdefault(thread.id, []).append((thread, timestamp))
+            while True:
+                edited = self.edits.setdefault(post_id, asyncio.Event())  # before reading: no edit slips past
+                message = await source.fetch_message(post_id)
+                entry = extract_entry(message, 1)
+                now = time.time()
+                if entry is None or entry.on_fill or entry.timestamp <= now:
+                    log.info("[%s] Dropping the reminder for %s: the event has started or has no start time",
+                             source.id, post_id)
+                    return
+                fire_at = entry.timestamp - minutes * 60
+                if fire_at <= now:
+                    if self.pinged.get(post_id, 0) >= fire_at:
+                        return  # another reminder for this post already pinged since this one came due
+                    rows = chosen_rows(message_text(message))
+                    if rows:
+                        self.pinged[post_id] = now  # before sending: reminders woken by this same edit skip
+                        await thread.send(reminder_text(entry.timestamp, rows, host_id(message)),
+                                          allowed_mentions=discord.AllowedMentions(users=True))
+                        return
+                    if not said_waiting:
+                        log.info("[%s] Reminder for %s is due but no one is chosen: waiting for the post to be "
+                                 "edited", source.id, post_id)
+                        said_waiting = True
+                # Not due yet, or due with no one chosen: wait for the time (or the start, to drop it) or an edit.
+                wake_at = fire_at if fire_at > now else entry.timestamp
+                try:
+                    await asyncio.wait_for(edited.wait(), wake_at - now)
+                except asyncio.TimeoutError:
+                    pass
+        except discord.NotFound:
+            pass  # the post or its thread was deleted
         except discord.HTTPException:
-            log.exception("[%s] Couldn't send the reminder for %s", source.id, thread.id)
-
-    async def remind_waiting(self, message: discord.Message) -> None:
-        """The post was edited: send the due reminders that were waiting for someone to be chosen."""
-        for thread, timestamp in self.waiting.pop(message.id, []):
-            if timestamp + self.config.keep_seconds < time.time():
-                continue  # the event is long over: pinging now would only confuse
-            try:
-                if not await self.remind_chosen(thread, timestamp, message):
-                    self.waiting.setdefault(message.id, []).append((thread, timestamp))
-            except discord.HTTPException:
-                log.exception("Couldn't send the reminder for %s", message.id)
+            log.exception("[%s] Couldn't send the reminder for %s", source.id, post_id)
 
     async def on_message(self, message: discord.Message) -> None:
         channel_id = message.channel.id
@@ -209,6 +243,9 @@ class HaskhaBot(discord.Client):
             await self.reactions[channel_id].add_reactions(message)
 
     async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent) -> None:
+        edited = self.edits.pop(payload.message_id, None)
+        if edited is not None:
+            edited.set()  # the post's pending reminders read it again
         channel_id = payload.channel_id
         # Watched as a source and reacted in are independent; list channels hold our own posts and are neither.
         watching = [m for m in self.by_channel.get(channel_id, []) if channel_id in m.source_ids]
@@ -226,8 +263,6 @@ class HaskhaBot(discord.Client):
             mapping.on_message(message)
         if reactions is not None:
             await reactions.add_reactions(message, edited=True)  # only emotes the edit added
-        if message.id in self.waiting:
-            await self.remind_waiting(message)
 
     async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent) -> None:
         self.forget({payload.message_id}, payload.channel_id)
@@ -237,7 +272,8 @@ class HaskhaBot(discord.Client):
 
     def forget(self, message_ids: set[int], channel_id: int) -> None:
         for i in message_ids:
-            self.waiting.pop(i, None)
+            for task in self.reminders.get(i, {}).values():
+                task.cancel()  # its done callback cleans up
         for mapping in self.by_channel.get(channel_id, []):
             mapping.forget(message_ids, channel_id)
         if channel_id in self.reactions:
