@@ -4,6 +4,25 @@ A Discord bot (discord.py) that lists timestamped event posts, opens a thread on
 reactions, and has slash commands for an event's thread. User docs, code layout and the checklist for
 adding a feature are in [README.md](README.md) (Features, Development).
 
+## Rules for every session
+
+- **Never write to Claude's memory directory**: nothing under `~/.claude/.../memory/`, nothing outside
+  this repo. What is worth remembering goes in the same change that taught it: context and the
+  non-obvious, **never what the source already says plainly**. **A detail about a function, a constant or
+  a Discord quirk is a comment beside it; the README holds what people running the bot need; `docs/`
+  holds processes and how-tos for working on it.** A doc covers one area a task needs; an area that
+  grows gets a doc of its own rather than widening another's. Read only the docs the task needs, from
+  the index below.
+- **The repo is public.** No tokens, LAN addresses or Discord server and channel IDs in it: say where
+  such a value lives (a file on the Pi, `.env`) instead.
+
+## Docs
+
+| Doc | Read when |
+|---|---|
+| [README.md](README.md) | what a feature does, configuration, code layout, adding a feature |
+| [deploying.md](docs/deploying.md) | deploying to the Pi, reading its logs, checking a live message, a crash loop |
+
 ## Conventions
 
 - **One feature, one module.** `bot.py` only builds features and routes Discord events to them; slash
