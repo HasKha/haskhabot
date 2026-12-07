@@ -15,6 +15,7 @@ from .events import EMBED_LIMIT, extract_entry, forwarded_from, message_text
 log = logging.getLogger("haskhabot")
 
 CUSTOM_EMOTE_RE = re.compile(r"<a?:\w+:(\d+)>")
+MENTION_RE = re.compile(r"<@!?(\d+)>")  # a user mention; role mentions (<@&id>) don't match
 MAX_REACTIONS = 20  # Discord's limit of distinct reactions on one message
 REACTION_MEMORY = 1000  # source posts whose emotes are remembered, to react only to emotes an edit adds
 VARIATION_SELECTOR = "️"
@@ -75,6 +76,40 @@ async def signup_rows(message: discord.Message, bot_id: int) -> list[tuple[str, 
             # A loop, not a nested comprehension: async-inside-comprehension is a SyntaxError before Python 3.11.
             rows.append((str(r.emoji), [u.id async for u in r.users() if u.id != bot_id]))
     return rows
+
+
+def chosen_rows(text: str) -> list[tuple[str, list[int]]]:
+    """(emote, user ids) for each line of a post with an emote and @mentions: the people the host picked per role.
+
+    The host edits the post so a line like '<emote> @a @b' lists who got that role. A line with an emote and
+    nobody beside it is a role still open. A line with several emotes counts under its first. Someone mentioned
+    on a line without an emote has no role (they're mentioned for another reason, e.g. the host), so they
+    aren't chosen.
+    """
+    rows = []
+    for line in text.splitlines():
+        emotes = find_emotes(line)
+        users = list(dict.fromkeys(int(i) for i in MENTION_RE.findall(line)))
+        if emotes and users:
+            rows.append((emotes[0], users))
+    return rows
+
+
+def host_id(message: discord.Message) -> int | None:
+    """Who to ping as the event's host along with the chosen: the post's author, unless it's a bot (event bots)."""
+    return None if message.author.bot else message.author.id
+
+
+def chosen_text(rows: Sequence[tuple[str, Sequence[int]]], host: int | None = None) -> str:
+    """One line per role: '<emote> <@a> <@b>', then the host's line if there is one."""
+    lines = [f"{mark} " + " ".join(f"<@{u}>" for u in users) for mark, users in rows]
+    if host is not None:
+        lines.append(f"Host: <@{host}>")
+    return "\n".join(lines)
+
+
+def reminder_text(timestamp: int, rows: Sequence[tuple[str, Sequence[int]]], host: int | None = None) -> str:
+    return f"⏰ Starting <t:{timestamp}:R>!\n" + chosen_text(rows, host)
 
 
 class ReactionChannel:

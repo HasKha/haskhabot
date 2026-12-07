@@ -102,6 +102,32 @@ In the thread started from an event post, `/listsignups` replies with one line p
 count and who reacted. Only the bot's own emotes are listed, and the bot itself isn't counted. Anywhere
 else it tells you to run it in an event's thread.
 
+Reactions are only how people sign up. The people *chosen* for each role are the ones the host writes
+into the post: edit it so the line for a role has the emote followed by @mentions.
+
+```
+:tank: @name1 @name2
+:heal: @name2 @name3
+:dps:  @name4 @name5
+```
+
+In the event's thread, `/pingchosen` replies with those lines and pings everyone on them, plus the host
+(whoever made the post, unless it was a bot). `/remind minutes:30` does the same 30 minutes before the
+post's start time.
+
+A line counts if it has an emote and at least one user mention; an emote with no names is an open role and
+is skipped. Someone mentioned on a line without an emote has no role (they're mentioned for another reason),
+so they aren't pinged as chosen. Names must be real mentions (not plain text or role mentions).
+
+A reminder follows the post: it reads it again whenever it's edited, so you can set it before anyone is
+chosen, and picks or a new start time added later are used. If the time comes, or has already passed, with
+no one chosen, it goes out as soon as an edit chooses someone. It's sent once, and dropped once the event
+starts. Setting a reminder again with the same `minutes` replaces it; different `minutes` give separate
+reminders, but ones that come due together ping only once. Reminders are kept in memory only: restarting
+the bot drops any that are pending. `/remind` refuses, with an error, "on fill" posts and posts without a
+timestamp (the same case: no fixed start time to count back from), and events that have already started;
+a reminder whose post becomes one of those is dropped.
+
 ## Run
 
 With Python 3.9+:

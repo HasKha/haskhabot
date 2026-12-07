@@ -39,7 +39,7 @@ def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1
 
     return NS(
         id=mid, content=content, components=[], embeds=[], message_snapshots=[], reference=reference,
-        created_at=datetime(2026, 10, 4, tzinfo=timezone.utc), author=NS(id=7),
+        created_at=datetime(2026, 10, 4, tzinfo=timezone.utc), author=NS(id=7, bot=False),
         jump_url="https://discord.test/m", channel=NS(id=channel_id),
         reactions=list(reactions), add_reaction=add_reaction, calls=calls,
     )
@@ -476,3 +476,199 @@ def test_no_async_comprehension_inside_another_comprehension():
             for inner in ast.walk(outer):
                 if inner is not outer and isinstance(inner, comps) and any(g.is_async for g in inner.generators):
                     raise AssertionError(f"{source.name}:{inner.lineno}: async comprehension inside a comprehension")
+
+
+def test_chosen_are_the_names_written_beside_each_emote():
+    post = "\n".join([
+        "Raid <t:1790000000:F> by <@9>", f"{SHIELD} <@1> <@!2>", HEART, f"{CUSTOM} <@2> <@3> <@2>", "note <@4>",
+    ])
+    rows = signups.chosen_rows(post)
+    # Open roles don't count, nor do people mentioned without an emote on their line (<@9>, <@4>: no role,
+    # mentioned for another reason), nor repeats on one line; <@!id> is a mention too.
+    assert rows == [(SHIELD, [1, 2]), (CUSTOM, [2, 3])]
+    text = signups.reminder_text(1790000000, rows, host=9)
+    assert text.splitlines()[1:] == [f"{SHIELD} <@1> <@2>", f"{CUSTOM} <@2> <@3>", "Host: <@9>"]
+    assert "<t:1790000000:R>" in text
+    assert signups.chosen_text(rows) == f"{SHIELD} <@1> <@2>\n{CUSTOM} <@2> <@3>"  # no host line without a host
+
+
+def test_the_host_is_the_posts_author_unless_a_bot_posted_it():
+    assert signups.host_id(fake_message(EVENT)) == 7
+    assert signups.host_id(NS(author=NS(id=7, bot=True))) is None
+
+
+START = 1_000_000  # the event's start on ReminderEnv's fake clock
+
+
+class ReminderEnv:
+    """A client, an event post in source channel 1 with its thread (id 5), and a fake clock, for /remind.
+
+    Everything runs in one event loop (see `run`): reminders wait on edits, which `edit` delivers.
+    """
+
+    def __init__(self, monkeypatch, post):
+        self.client, channels = client_for((1, 2))
+        self.source = channels[1]
+        self.source.id = 1
+        self.now = START - 3600
+        monkeypatch.setattr(bot, "time", NS(time=lambda: self.now))
+        self.post = fake_message(post, mid=5)
+        self.sent, self.said = [], []
+
+        async def fetch_message(message_id):
+            if self.post is None:
+                raise discord.NotFound(NS(status=404, reason="Not Found"), "Unknown Message")
+            return self.post
+
+        async def send_to_thread(text, **kwargs):
+            self.sent.append(text)
+
+        async def defer():
+            pass
+
+        async def followup_send(text, **kwargs):
+            self.said.append(text)
+
+        self.source.fetch_message = fetch_message
+        self.thread = NS(id=5, parent_id=1, send=send_to_thread)
+        self.interaction = NS(channel=self.thread, response=NS(defer=defer), followup=NS(send=followup_send))
+
+    async def remind(self, minutes):
+        await self.client.remind(self.interaction, minutes)
+        await settle()
+
+    async def edit(self, content):
+        """Edit the post to `content` (None: delete it) and deliver the edit."""
+        self.post = None if content is None else fake_message(content, mid=5)
+        await self.client.on_raw_message_edit(NS(channel_id=1, message_id=5))
+        await settle()
+
+    def run(self, scenario):
+        asyncio.run(scenario())
+
+
+async def settle():
+    """Let woken reminders run until they wait again."""
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+def test_reminder_due_before_anyone_is_chosen_waits_for_the_post_to_be_edited(monkeypatch):
+    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}\n{HEART}")
+    env.now = START - 60  # a 30-minute reminder is already due
+
+    async def scenario():
+        await env.remind(30)
+        assert env.sent == [] and "as soon as someone is chosen" in env.said[0]
+        await env.edit(f"Raid <t:{START}:F>\n{SHIELD} <@1>\n{HEART}")
+        assert len(env.sent) == 1 and f"{SHIELD} <@1>" in env.sent[0] and HEART not in env.sent[0]
+        assert "Host: <@7>" in env.sent[0]  # the host is pinged too
+        assert env.client.reminders == {} and env.client.edits == {}  # done, and cleaned up
+        await env.edit(f"Raid <t:{START}:F>\n{SHIELD} <@1> <@2>")
+        assert len(env.sent) == 1  # sent once
+
+    env.run(scenario)
+
+
+def test_reminders_due_together_ping_once_and_the_same_one_set_twice_is_replaced(monkeypatch):
+    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}")
+    env.now = START - 60
+
+    async def scenario():
+        await env.remind(30)
+        await env.remind(30)
+        await env.remind(45)
+        assert "replaces" in env.said[1] and "replaces" not in env.said[2]
+        assert sorted(env.client.reminders[5]) == [30, 45]
+        await env.edit(f"Raid <t:{START}:F>\n{SHIELD} <@1>")
+        assert len(env.sent) == 1
+        assert env.client.reminders == {}
+
+    env.run(scenario)
+
+
+def test_reminder_follows_the_start_time_when_the_post_is_edited(monkeypatch):
+    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD} <@1>")  # now is START - 1h
+
+    async def scenario():
+        await env.remind(30)
+        assert env.sent == []
+        # Moved an hour later, then the old reminder time passes: not due yet.
+        env.now = START - 1000
+        await env.edit(f"Raid <t:{START + 3600}:F>\n{SHIELD} <@1>")
+        assert env.sent == [] and 30 in env.client.reminders[5]
+        # Moved back to 10 minutes from now: due, and the ping shows the new time.
+        await env.edit(f"Raid <t:{START - 400}:F>\n{SHIELD} <@1>")
+        assert len(env.sent) == 1 and f"<t:{START - 400}:R>" in env.sent[0]
+
+    env.run(scenario)
+
+
+def test_reminder_is_dropped_when_the_event_starts_loses_its_time_or_is_deleted(monkeypatch):
+    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}")
+    env.now = START - 60
+
+    async def scenario():
+        await env.remind(30)  # due, waiting for someone to be chosen
+        env.now = START + 1
+        await env.edit(f"Raid <t:{START}:F>\n{SHIELD} <@1>")
+        assert env.sent == [] and env.client.reminders == {}  # started: too late to remind
+
+        env.now = START - 3600
+        await env.edit(f"Raid <t:{START}:F>\n{SHIELD}")
+        await env.remind(30)
+        await env.edit(f"Raid on fill\n{SHIELD} <@1>")
+        assert env.sent == [] and env.client.reminders == {}
+
+        await env.edit(f"Raid <t:{START}:F>\n{SHIELD}")
+        await env.remind(30)
+        env.client.forget({5}, 1)
+        await settle()
+        assert env.client.reminders == {} and env.client.edits == {}
+
+        await env.remind(30)
+        await env.edit(None)  # gone when the reminder reads it again: it ends without an error
+        assert env.client.reminders == {}
+
+    env.run(scenario)
+
+
+def test_remind_errors_without_a_start_time():
+    client, channels = client_for((1, 2))
+    channels[1].id = 1
+    thread = NS(id=5, parent_id=1)
+
+    def run_remind(content):
+        """Run /remind on a post with this content; returns what the bot replied and how many reminders it set."""
+        said = []
+
+        async def fetch_message(message_id):
+            return fake_message(content, mid=5)
+
+        async def defer():
+            pass
+
+        async def followup_send(text, **kwargs):
+            said.append((text, kwargs))
+
+        channels[1].fetch_message = fetch_message
+        interaction = NS(channel=thread, response=NS(defer=defer), followup=NS(send=followup_send))
+
+        async def go():
+            await client.remind(interaction, 30)
+            return len(client.reminders)  # a scheduled reminder is still sleeping; asyncio.run cancels it
+
+        scheduled = asyncio.run(go())
+        (text, kwargs), = said
+        return text, kwargs, scheduled
+
+    for content, expected in [
+        ("Raid, no time given", "no fixed start time"),
+        ("Raid on fill", "no fixed start time"),
+        ("Raid <t:1000000000:F>", "already started"),  # 2001
+    ]:
+        text, kwargs, scheduled = run_remind(content)
+        assert expected in text and kwargs == {"ephemeral": True} and scheduled == 0
+
+    text, kwargs, scheduled = run_remind("Raid <t:4102444800:F>")
+    assert "Reminder set" in text and "ephemeral" not in kwargs and scheduled == 1
