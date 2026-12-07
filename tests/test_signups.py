@@ -1,91 +1,23 @@
-"""Tests for signup reactions and the /listsignups tally. Run with: pytest"""
+"""Tests for signup reactions and /listsignups (signups.py). Run with: pytest"""
 
-import ast
 import asyncio
 import logging
-from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace as NS
 
 import discord
 import pytest
-from conftest import FakeChannel
+from conftest import (
+    CUSTOM, EVENT, HEART, SHIELD, VISIBLE, FakeChannel, client_for, edit, fake_message, lists, reaction, run_command,
+    send,
+)
 
-from haskhabot import bot, signups
-from haskhabot.bot import HaskhaBot
-from haskhabot.events import Entry
+from haskhabot import commands, signups
 from haskhabot.mapping import Mapping
-from haskhabot.settings import Config, MappingConfig
+from haskhabot.settings import Config
 from haskhabot.signups import find_emotes, format_signups, signup_emojis, signup_rows
 
-SHIELD = "\U0001f6e1️"
-HEART = "\U0001f49a"
-CUSTOM = "<:tank:111>"
 ANIMATED = "<a:wave:222>"
-EVENT = "Raid <t:1790000000:F>"
 FORWARD = NS(type=discord.MessageReferenceType.forward, jump_url="https://discord.test/orig")
-CONFIG = Config(token="x", mappings=(), preview_lines=3, history_limit=None, keep_seconds=0)
-VISIBLE = dict(view_channel=True, read_message_history=True)
-
-
-def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1, mid=1):
-    """Just enough of discord.Message for extract_entry and add_reactions; `calls` records reactions added."""
-    calls = []
-
-    async def add_reaction(mark):
-        if mark in fail:
-            raise discord.HTTPException(NS(status=400, reason="Bad Request"), "Unknown Emoji")
-        calls.append(mark)
-
-    return NS(
-        id=mid, content=content, components=[], embeds=[], message_snapshots=[], reference=reference,
-        created_at=datetime(2026, 10, 4, tzinfo=timezone.utc), author=NS(id=7, bot=False),
-        jump_url="https://discord.test/m", channel=NS(id=channel_id),
-        reactions=list(reactions), add_reaction=add_reaction, calls=calls,
-    )
-
-
-def client_for(*pairs, add_reactions=True, reaction_channels=None):
-    """A built HaskhaBot for (source, list) pairs whose source channels do or don't grant Add Reactions.
-
-    Returns the client and its channels dict, which tests can change to simulate permission changes.
-    """
-    channels = {s: FakeChannel(f"src{s}", **VISIBLE, add_reactions=add_reactions) for s, _ in pairs}
-    for c in reaction_channels or ():
-        channels.setdefault(c, FakeChannel(f"react{c}", **VISIBLE, add_reactions=add_reactions))
-    config = Config(token="x", mappings=tuple(MappingConfig(s, l) for s, l in pairs), preview_lines=3,
-                    history_limit=None, keep_seconds=0, reaction_channels=reaction_channels)
-    client = HaskhaBot(config)
-    client.get_channel = channels.get
-    client.build()
-    return client, channels
-
-
-def lists(client):
-    """list channel id -> its Mapping"""
-    return {m.list_id: m for m in client.mappings}
-
-
-def send(client, message):
-    asyncio.run(client.on_message(message))
-
-
-def edit(client, message):
-    """Deliver an edit: the client fetches `message` (the new version) from its channel."""
-
-    async def fetch_message(message_id):
-        return message
-
-    client.get_channel(message.channel.id).fetch_message = fetch_message
-    asyncio.run(client.on_raw_message_edit(NS(channel_id=message.channel.id, message_id=message.id)))
-
-
-def reaction(mark, user_ids, me=True):
-    async def users():
-        for user_id in user_ids:
-            yield NS(id=user_id)
-
-    return NS(emoji=mark, me=me, users=users)
 
 
 # --- finding emotes ---
@@ -389,39 +321,9 @@ def test_signup_rows_counts_what_the_bot_placed_minus_the_bot():
     assert asyncio.run(signup_rows(message, bot_id=99)) == [(SHIELD, [5, 6]), (HEART, [])]
 
 
-def test_event_in_thread():
-    m = Mapping(None, 3, (1, 4), CONFIG)  # a list collecting sources 1 and 4
-    m.entries[10] = Entry(timestamp=1, author_id=1, preview="", url="u", message_id=10)
-    m.entries[11] = Entry(timestamp=1, author_id=1, preview="", url="u", message_id=11, forwarded=True)
-    m.entries[12] = Entry(timestamp=1, author_id=1, preview="", url="u", message_id=12)
-
-    assert m.event_in_thread(NS(id=10, parent_id=1)) is m.entries[10]
-    assert m.event_in_thread(NS(id=12, parent_id=4)) is m.entries[12]  # either source works
-    assert m.event_in_thread(NS(id=10, parent_id=3)) is None  # a thread in the list channel
-    assert m.event_in_thread(NS(id=13, parent_id=1)) is None  # not an event post
-    assert m.event_in_thread(NS(id=11, parent_id=1)) is None  # a forward
-    assert m.event_in_thread(NS(id=1)) is None  # not a thread at all
-
-
 def run_listsignups(client, thread, post):
-    """Run /listsignups in `thread`, whose starter post is `post`; returns what the bot replied."""
-    replies = []
-
-    async def reply(content=None, *, embed=None, ephemeral=False):
-        replies.append(embed.description if embed else content)
-
-    async def defer():
-        pass
-
-    async def fetch_message(message_id):
-        return post
-
-    client._connection.user = NS(id=99)
-    if (source := client.get_channel(thread.parent_id)) is not None:
-        source.fetch_message = fetch_message
-    interaction = NS(channel=thread, response=NS(send_message=reply, defer=defer), followup=NS(send=reply))
-    asyncio.run(client.list_signups(interaction))
-    return replies
+    """Run /listsignups in `thread`, whose starter post is `post`; returns the texts the bot replied."""
+    return [text for text, _ in run_command(client, commands.list_signups, thread, post)]
 
 
 def test_listsignups_in_a_listed_source():
@@ -440,235 +342,5 @@ def test_listsignups_in_a_reaction_only_channel():
 def test_listsignups_elsewhere_is_refused():
     client, _ = client_for((1, 2), reaction_channels=())
     post = fake_message("chat", mid=5)
-    assert run_listsignups(client, NS(id=5, parent_id=1), post) == [bot.NOT_AN_EVENT_THREAD]  # not an event
-    assert run_listsignups(client, NS(id=5, parent_id=8), post) == [bot.NOT_AN_EVENT_THREAD]  # unknown channel
-
-
-# --- startup ---
-
-def test_a_failing_command_sync_does_not_stop_startup():
-    async def run():
-        client = HaskhaBot(CONFIG)
-
-        async def broken_sync(*args, **kwargs):
-            raise OSError("network down")
-
-        client.tree.sync = broken_sync
-        try:
-            await client.setup_hook()
-        finally:
-            for task in [*client.updaters, client.watcher]:
-                task.cancel()
-
-    asyncio.run(run())
-
-
-def test_no_async_comprehension_inside_another_comprehension():
-    """A SyntaxError before Python 3.11, which would stop the whole bot starting; the README promises 3.9+."""
-    comps = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-    sources = list(Path(__file__).resolve().parent.parent.glob("haskhabot/*.py"))
-    assert sources  # the check below would pass vacuously on an empty list
-    for source in sources:
-        tree = ast.parse(source.read_text(encoding="utf-8"))
-        for outer in ast.walk(tree):
-            if not isinstance(outer, comps):
-                continue
-            for inner in ast.walk(outer):
-                if inner is not outer and isinstance(inner, comps) and any(g.is_async for g in inner.generators):
-                    raise AssertionError(f"{source.name}:{inner.lineno}: async comprehension inside a comprehension")
-
-
-def test_chosen_are_the_names_written_beside_each_emote():
-    post = "\n".join([
-        "Raid <t:1790000000:F> by <@9>", f"{SHIELD} <@1> <@!2>", HEART, f"{CUSTOM} <@2> <@3> <@2>", "note <@4>",
-    ])
-    rows = signups.chosen_rows(post)
-    # Open roles don't count, nor do people mentioned without an emote on their line (<@9>, <@4>: no role,
-    # mentioned for another reason), nor repeats on one line; <@!id> is a mention too.
-    assert rows == [(SHIELD, [1, 2]), (CUSTOM, [2, 3])]
-    text = signups.reminder_text(1790000000, rows, host=9)
-    assert text.splitlines()[1:] == [f"{SHIELD} <@1> <@2>", f"{CUSTOM} <@2> <@3>", "Host: <@9>"]
-    assert "<t:1790000000:R>" in text
-    assert signups.chosen_text(rows) == f"{SHIELD} <@1> <@2>\n{CUSTOM} <@2> <@3>"  # no host line without a host
-
-
-def test_the_host_is_the_posts_author_unless_a_bot_posted_it():
-    assert signups.host_id(fake_message(EVENT)) == 7
-    assert signups.host_id(NS(author=NS(id=7, bot=True))) is None
-
-
-START = 1_000_000  # the event's start on ReminderEnv's fake clock
-
-
-class ReminderEnv:
-    """A client, an event post in source channel 1 with its thread (id 5), and a fake clock, for /remind.
-
-    Everything runs in one event loop (see `run`): reminders wait on edits, which `edit` delivers.
-    """
-
-    def __init__(self, monkeypatch, post):
-        self.client, channels = client_for((1, 2))
-        self.source = channels[1]
-        self.source.id = 1
-        self.now = START - 3600
-        monkeypatch.setattr(bot, "time", NS(time=lambda: self.now))
-        self.post = fake_message(post, mid=5)
-        self.sent, self.said = [], []
-
-        async def fetch_message(message_id):
-            if self.post is None:
-                raise discord.NotFound(NS(status=404, reason="Not Found"), "Unknown Message")
-            return self.post
-
-        async def send_to_thread(text, **kwargs):
-            self.sent.append(text)
-
-        async def defer():
-            pass
-
-        async def followup_send(text, **kwargs):
-            self.said.append(text)
-
-        self.source.fetch_message = fetch_message
-        self.thread = NS(id=5, parent_id=1, send=send_to_thread)
-        self.interaction = NS(channel=self.thread, response=NS(defer=defer), followup=NS(send=followup_send))
-
-    async def remind(self, minutes):
-        await self.client.remind(self.interaction, minutes)
-        await settle()
-
-    async def edit(self, content):
-        """Edit the post to `content` (None: delete it) and deliver the edit."""
-        self.post = None if content is None else fake_message(content, mid=5)
-        await self.client.on_raw_message_edit(NS(channel_id=1, message_id=5))
-        await settle()
-
-    def run(self, scenario):
-        asyncio.run(scenario())
-
-
-async def settle():
-    """Let woken reminders run until they wait again."""
-    for _ in range(20):
-        await asyncio.sleep(0)
-
-
-def test_reminder_due_before_anyone_is_chosen_waits_for_the_post_to_be_edited(monkeypatch):
-    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}\n{HEART}")
-    env.now = START - 60  # a 30-minute reminder is already due
-
-    async def scenario():
-        await env.remind(30)
-        assert env.sent == [] and "as soon as someone is chosen" in env.said[0]
-        await env.edit(f"Raid <t:{START}:F>\n{SHIELD} <@1>\n{HEART}")
-        assert len(env.sent) == 1 and f"{SHIELD} <@1>" in env.sent[0] and HEART not in env.sent[0]
-        assert "Host: <@7>" in env.sent[0]  # the host is pinged too
-        assert env.client.reminders == {} and env.client.edits == {}  # done, and cleaned up
-        await env.edit(f"Raid <t:{START}:F>\n{SHIELD} <@1> <@2>")
-        assert len(env.sent) == 1  # sent once
-
-    env.run(scenario)
-
-
-def test_reminders_due_together_ping_once_and_the_same_one_set_twice_is_replaced(monkeypatch):
-    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}")
-    env.now = START - 60
-
-    async def scenario():
-        await env.remind(30)
-        await env.remind(30)
-        await env.remind(45)
-        assert "replaces" in env.said[1] and "replaces" not in env.said[2]
-        assert sorted(env.client.reminders[5]) == [30, 45]
-        await env.edit(f"Raid <t:{START}:F>\n{SHIELD} <@1>")
-        assert len(env.sent) == 1
-        assert env.client.reminders == {}
-
-    env.run(scenario)
-
-
-def test_reminder_follows_the_start_time_when_the_post_is_edited(monkeypatch):
-    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD} <@1>")  # now is START - 1h
-
-    async def scenario():
-        await env.remind(30)
-        assert env.sent == []
-        # Moved an hour later, then the old reminder time passes: not due yet.
-        env.now = START - 1000
-        await env.edit(f"Raid <t:{START + 3600}:F>\n{SHIELD} <@1>")
-        assert env.sent == [] and 30 in env.client.reminders[5]
-        # Moved back to 10 minutes from now: due, and the ping shows the new time.
-        await env.edit(f"Raid <t:{START - 400}:F>\n{SHIELD} <@1>")
-        assert len(env.sent) == 1 and f"<t:{START - 400}:R>" in env.sent[0]
-
-    env.run(scenario)
-
-
-def test_reminder_is_dropped_when_the_event_starts_loses_its_time_or_is_deleted(monkeypatch):
-    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}")
-    env.now = START - 60
-
-    async def scenario():
-        await env.remind(30)  # due, waiting for someone to be chosen
-        env.now = START + 1
-        await env.edit(f"Raid <t:{START}:F>\n{SHIELD} <@1>")
-        assert env.sent == [] and env.client.reminders == {}  # started: too late to remind
-
-        env.now = START - 3600
-        await env.edit(f"Raid <t:{START}:F>\n{SHIELD}")
-        await env.remind(30)
-        await env.edit(f"Raid on fill\n{SHIELD} <@1>")
-        assert env.sent == [] and env.client.reminders == {}
-
-        await env.edit(f"Raid <t:{START}:F>\n{SHIELD}")
-        await env.remind(30)
-        env.client.forget({5}, 1)
-        await settle()
-        assert env.client.reminders == {} and env.client.edits == {}
-
-        await env.remind(30)
-        await env.edit(None)  # gone when the reminder reads it again: it ends without an error
-        assert env.client.reminders == {}
-
-    env.run(scenario)
-
-
-def test_remind_errors_without_a_start_time():
-    client, channels = client_for((1, 2))
-    channels[1].id = 1
-    thread = NS(id=5, parent_id=1)
-
-    def run_remind(content):
-        """Run /remind on a post with this content; returns what the bot replied and how many reminders it set."""
-        said = []
-
-        async def fetch_message(message_id):
-            return fake_message(content, mid=5)
-
-        async def defer():
-            pass
-
-        async def followup_send(text, **kwargs):
-            said.append((text, kwargs))
-
-        channels[1].fetch_message = fetch_message
-        interaction = NS(channel=thread, response=NS(defer=defer), followup=NS(send=followup_send))
-
-        async def go():
-            await client.remind(interaction, 30)
-            return len(client.reminders)  # a scheduled reminder is still sleeping; asyncio.run cancels it
-
-        scheduled = asyncio.run(go())
-        (text, kwargs), = said
-        return text, kwargs, scheduled
-
-    for content, expected in [
-        ("Raid, no time given", "no fixed start time"),
-        ("Raid on fill", "no fixed start time"),
-        ("Raid <t:1000000000:F>", "already started"),  # 2001
-    ]:
-        text, kwargs, scheduled = run_remind(content)
-        assert expected in text and kwargs == {"ephemeral": True} and scheduled == 0
-
-    text, kwargs, scheduled = run_remind("Raid <t:4102444800:F>")
-    assert "Reminder set" in text and "ephemeral" not in kwargs and scheduled == 1
+    assert run_listsignups(client, NS(id=5, parent_id=1), post) == [commands.NOT_AN_EVENT_THREAD]  # not an event
+    assert run_listsignups(client, NS(id=5, parent_id=8), post) == [commands.NOT_AN_EVENT_THREAD]  # unknown channel

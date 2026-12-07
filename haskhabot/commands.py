@@ -1,0 +1,113 @@
+"""Slash commands. Each runs in the thread started from an event post and works on that post.
+
+- /listsignups: who reacted with each signup emote (signups.py).
+- /pingchosen: ping the people the host chose for each role (chosen.py).
+- /remind: the same, some minutes before the event starts (reminders.py).
+
+A command here only reads the interaction and replies; the feature's own module does the work.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING
+
+import discord
+from discord import app_commands
+
+from . import reminders
+from .chosen import chosen_rows, chosen_text, host_id
+from .events import extract_entry, message_text
+from .signups import format_signups, signup_rows
+
+if TYPE_CHECKING:
+    from .bot import HaskhaBot
+
+log = logging.getLogger("haskhabot")
+
+NOT_AN_EVENT_THREAD = "Run this in the thread of an event post."
+
+
+def register(bot: HaskhaBot) -> None:
+    """Add every command to the bot's command tree (synced to Discord at startup)."""
+
+    @bot.tree.command(name="listsignups", description="List who signed up, by reaction, on this event's post")
+    @app_commands.guild_only()
+    async def listsignups(interaction: discord.Interaction) -> None:
+        await list_signups(bot, interaction)
+
+    @bot.tree.command(name="pingchosen", description="Ping the people chosen for each role on this event's post")
+    @app_commands.guild_only()
+    async def pingchosen(interaction: discord.Interaction) -> None:
+        await ping_chosen(bot, interaction)
+
+    @bot.tree.command(name="remind", description="Ping this event's chosen people some minutes before it starts")
+    @app_commands.describe(minutes="How many minutes before the start time")
+    @app_commands.guild_only()
+    async def remind_command(interaction: discord.Interaction, minutes: app_commands.Range[int, 0, 1440]) -> None:
+        await remind(bot, interaction, minutes)
+
+
+async def fetch_event_post(bot: HaskhaBot, interaction: discord.Interaction):
+    """(source channel, event post) for the thread the command ran in, or None after replying why not.
+
+    Defers the reply first: fetching the post can take longer than Discord's 3 seconds.
+    """
+    thread = interaction.channel
+    source = bot.event_source(thread)
+    if source is None:
+        await interaction.response.send_message(NOT_AN_EVENT_THREAD, ephemeral=True)
+        return None
+    await interaction.response.defer()
+    try:
+        return source, await source.fetch_message(thread.id)
+    except discord.HTTPException:
+        log.exception("[%s] Couldn't read the event post for %s", source.id, thread.id)
+        await interaction.followup.send("Couldn't read that post.", ephemeral=True)
+        return None
+
+
+async def list_signups(bot: HaskhaBot, interaction: discord.Interaction) -> None:
+    found = await fetch_event_post(bot, interaction)
+    if found is None:
+        return
+    source, message = found
+    try:
+        rows = await signup_rows(message, bot.user.id)
+    except discord.HTTPException:
+        log.exception("[%s] Couldn't read signups for %s", source.id, message.id)
+        await interaction.followup.send("Couldn't read that post's reactions.", ephemeral=True)
+        return
+    if not rows:
+        await interaction.followup.send("No signup reactions on this post.")
+        return
+    embed = discord.Embed(description=format_signups(rows), colour=discord.Colour.blurple())
+    await interaction.followup.send(embed=embed)
+
+
+async def ping_chosen(bot: HaskhaBot, interaction: discord.Interaction) -> None:
+    found = await fetch_event_post(bot, interaction)
+    if found is None:
+        return
+    _, message = found
+    rows = chosen_rows(message_text(message))
+    if not rows:
+        await interaction.followup.send("No one is chosen on this post yet: put @names beside the emotes.",
+                                        ephemeral=True)
+        return
+    await interaction.followup.send(chosen_text(rows, host_id(message)),
+                                    allowed_mentions=discord.AllowedMentions(users=True))
+
+
+async def remind(bot: HaskhaBot, interaction: discord.Interaction, minutes: int) -> None:
+    found = await fetch_event_post(bot, interaction)
+    if found is None:
+        return
+    source, message = found
+    entry = extract_entry(message, 1)  # the time as it is now, after edits
+    error = reminders.refusal(entry)
+    if error:
+        await interaction.followup.send(error, ephemeral=True)
+        return
+    replaced = bot.reminders.set(interaction.channel, source, minutes)
+    await interaction.followup.send(reminders.confirmation(entry, minutes, replaced))

@@ -1,16 +1,11 @@
-"""Tests for config loading and event routing. Run with: pytest"""
+"""Tests for loading config.json and the environment (settings.py). Run with: pytest"""
 
-import asyncio
 import json
 import os
-from types import SimpleNamespace as NS
 
 import pytest
 
-from haskhabot.bot import HaskhaBot
-from haskhabot.settings import Config, MappingConfig, group_by_list, load_config, read_config_file
-from haskhabot.events import Entry
-from haskhabot.mapping import Mapping
+from haskhabot.settings import MappingConfig, group_by_list, load_config, read_config_file
 
 
 @pytest.fixture
@@ -30,10 +25,6 @@ def load_file(tmp_path):
 def load(load_file):
     """Just the mappings, from a file whose "mappings" is `data`."""
     return lambda data: load_file({"mappings": data})[0]
-
-def config(*mappings):
-    return Config(token="x", mappings=mappings, preview_lines=3, history_limit=None, keep_seconds=0)
-
 
 # --- config.json ---
 
@@ -151,84 +142,3 @@ def test_reaction_channels(load_file, extra, expected):
 def test_invalid_reaction_channels(load_file, value, message):
     with pytest.raises(ValueError, match=message):
         load_file({"mappings": [MAPPING], "reaction_channels": value})
-
-
-# --- routing ---
-
-def test_forget_routes_by_channel():
-    m = Mapping(None, 2, (1,), config())
-    m.entries[5] = Entry(timestamp=1, author_id=1, preview="", url="u", message_id=5)
-    m.list_messages = [NS(id=7), NS(id=8)]
-
-    m.forget({5}, 3)  # some other channel: ignored
-    assert 5 in m.entries and not m.dirty.is_set()
-
-    m.forget({5}, 1)  # source channel: the entry is dropped
-    assert not m.entries and m.dirty.is_set()
-
-    m.dirty.clear()
-    m.forget({7}, 2)  # list channel: our message is dropped
-    assert [x.id for x in m.list_messages] == [8] and m.dirty.is_set()
-
-
-class RecordingMapping:
-    def __init__(self, name, source_ids):
-        self.name, self.source_ids, self.calls = name, source_ids, []
-
-    def on_message(self, message):
-        self.calls.append(("message", message.id))
-
-    def forget(self, message_ids, channel_id):
-        self.calls.append(("forget", sorted(message_ids), channel_id))
-
-
-class RecordingReactions:
-    def __init__(self):
-        self.calls = []
-
-    async def add_reactions(self, message, *, edited=False):
-        self.calls.append(("edit" if edited else "send", message.id))
-
-    def forget(self, message_ids):
-        self.calls.append(("forget", sorted(message_ids)))
-
-
-def test_build_groups_lists_and_routes_shared_channels():
-    # source 1 feeds lists 2 and 3; list 3 also collects source 4
-    client = HaskhaBot(config(MappingConfig(1, 2), MappingConfig(1, 3), MappingConfig(4, 3)))
-    client.build()
-    lists = {m.list_id: m.source_ids for m in client.mappings}
-    assert lists == {2: (1,), 3: (1, 4)}
-    assert [m.list_id for m in client.by_channel[1]] == [2, 3]  # the shared source routes to both lists
-    assert [m.list_id for m in client.by_channel[4]] == [3]
-    assert sorted(client.reactions) == [1, 4]  # one reactions handler per source, however many lists
-
-
-def test_client_routes_events_to_every_list_using_the_channel():
-    client = HaskhaBot(config(MappingConfig(1, 2), MappingConfig(1, 3), MappingConfig(4, 3)))
-    a, b = RecordingMapping("list 2", (1,)), RecordingMapping("list 3", (1, 4))
-    r1, r4 = RecordingReactions(), RecordingReactions()
-    client.by_channel = {1: [a, b], 2: [a], 3: [b], 4: [b]}
-    client.reactions = {1: r1, 4: r4}
-    fetched = []
-
-    async def fetch_message(message_id):
-        fetched.append(message_id)
-        return NS(id=message_id, channel=NS(id=1))
-
-    client.get_channel = {1: NS(fetch_message=fetch_message)}.get
-
-    async def events():
-        await client.on_message(NS(id=10, channel=NS(id=1)))
-        await client.on_raw_message_edit(NS(message_id=11, channel_id=1))
-        await client.on_raw_message_edit(NS(message_id=12, channel_id=3))  # a list channel: ignored
-        await client.on_raw_message_delete(NS(message_id=13, channel_id=4))
-        await client.on_raw_bulk_message_delete(NS(message_ids={14, 15}, channel_id=2))
-        await client.on_message(NS(id=16, channel=NS(id=99)))  # unmapped channel: ignored
-
-    asyncio.run(events())
-    assert fetched == [11]  # an edit is fetched once, however many lists use the channel
-    assert a.calls == [("message", 10), ("message", 11), ("forget", [14, 15], 2)]
-    assert b.calls == [("message", 10), ("message", 11), ("forget", [13], 4)]
-    assert r1.calls == [("send", 10), ("edit", 11)]  # reacted once, not once per list
-    assert r4.calls == [("forget", [13])]
