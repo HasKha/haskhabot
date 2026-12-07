@@ -99,10 +99,13 @@ class HaskhaBot(discord.Client):
         channel_id = message.channel.id
         for mapping in self.by_channel.get(channel_id, []):
             mapping.on_message(message)
+        reactions = self.reactions.get(channel_id)
+        # Claimed before any await: opening the thread sends an edit event, which would otherwise take them.
+        emotes = reactions.claim(message) if reactions else []
         if channel_id in self.threads:  # before reacting, so people who react right away have a thread to join
             await self.threads[channel_id].open_thread(message)
-        if channel_id in self.reactions:
-            await self.reactions[channel_id].add_reactions(message)
+        if reactions:
+            await reactions.react(message, emotes)
 
     async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent) -> None:
         self.reminders.post_edited(payload.message_id)

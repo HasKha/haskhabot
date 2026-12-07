@@ -37,6 +37,27 @@ def test_new_event_post_gets_a_thread_with_its_poster_added():
     assert post.calls == [SHIELD]  # signup reactions still added
 
 
+def test_the_edit_from_opening_a_thread_doesnt_take_the_signup_reactions():
+    """Discord sends an edit (the post's has-thread flag) while the thread is opening, before the reactions."""
+    client, channels = client_for((1, 2))
+    post = fake_message(f"Raid night <t:1790000000:F>\n{SHIELD}", mid=5)
+    open_thread = post.create_thread
+
+    async def fetch_message(message_id):
+        return post
+
+    async def create_thread_with_its_edit(**options):
+        await client.on_raw_message_edit(NS(channel_id=1, message_id=5))
+        return await open_thread(**options)
+
+    channels[1].fetch_message = fetch_message
+    post.create_thread = create_thread_with_its_edit
+    send(client, post)
+    assert post.calls == [SHIELD] and len(post.threads) == 1
+    edit(client, post)  # a later edit doesn't react again
+    assert post.calls == [SHIELD]
+
+
 def test_on_fill_post_gets_a_thread():
     client, _ = client_for((1, 2))
     post = fake_message("Dungeon on fill")

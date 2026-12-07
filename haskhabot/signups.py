@@ -133,7 +133,12 @@ class ReactionChannel:
             self.seen_emotes.pop(i, None)
 
     async def add_reactions(self, message: discord.Message, *, edited: bool = False) -> None:
-        """React with the post's signup emotes that haven't been handled yet. A failed one is logged and skipped.
+        """React with the post's signup emotes that haven't been handled yet: claim(), then react()."""
+        await self.react(message, self.claim(message, edited=edited))
+
+    def claim(self, message: discord.Message, *, edited: bool = False) -> list[str]:
+        """The post's signup emotes not handled yet, now marked handled. Doesn't wait, so call it as soon as a
+        post arrives: an edit event that comes in meanwhile (opening a thread sends one) then can't take them.
 
         When a post is sent, all its emotes are new. On an edit, only emotes the edit added are: each emote is
         tried once per post, so a bot that keeps editing its post, or an emote that can't be used, costs nothing.
@@ -144,13 +149,17 @@ class ReactionChannel:
         known = self.seen_emotes.get(message.id)
         if edited and known is None:
             self.remember(message.id, {emote_key(e) for e in emotes})
-            return
+            return []
         known = known or set()
         new = [e for e in emotes if emote_key(e) not in known]
         self.remember(message.id, known | {emote_key(e) for e in new})
-        if not new or not self.check():
+        return new
+
+    async def react(self, message: discord.Message, emotes: list[str]) -> None:
+        """React with emotes from claim(). A failed one is logged and skipped."""
+        if not emotes or not self.check():
             return
-        for mark in new:
+        for mark in emotes:
             try:
                 await message.add_reaction(mark)
             except discord.HTTPException as e:

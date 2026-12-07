@@ -48,6 +48,13 @@ class RecordingReactions:
     async def add_reactions(self, message, *, edited=False):
         self.calls.append(("edit" if edited else "send", message.id))
 
+    def claim(self, message):  # a new post: claim(), then react()
+        self.calls.append(("send", message.id))
+        return []
+
+    async def react(self, message, emotes):
+        pass
+
     def forget(self, message_ids):
         self.calls.append(("forget", sorted(message_ids)))
 
