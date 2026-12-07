@@ -1,5 +1,5 @@
-"""Pats: when someone reacts to one of the bot's own messages with the pat emote (PAT_EMOTE, :ToadPat: by default),
-the bot replies to that message with a happy noise.
+"""Pats: when someone reacts to one of the bot's own messages with a pat emote ("pat_emotes" in config.json,
+:ToadPat: by default), the bot replies to that message with a happy noise.
 
 Not turned on per channel in config.json: the bot's messages (command replies in event threads, reminders) are
 wherever people use it. List channels are left out: every bot message there is taken for a page of the list.
@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import time
 from typing import Iterable
 
 import discord
+import emoji
 
 log = logging.getLogger("haskhabot")
 
@@ -26,20 +28,45 @@ NOISES = (
 )
 TOAD = "\U0001f438"
 COOLDOWN_SECONDS = 15  # per channel: a pile of pats, or someone patting over and over, gets one reply
+CUSTOM_EMOTE_RE = re.compile(r"<a?:(\w+):\d+>|:?(\w+):?")  # <:ToadPat:123>, :ToadPat: or ToadPat
+# Skin tones and the emoji-style selector: a 👍🏽 or a ❤ without it is still the configured 👍 or ❤️.
+EMOJI_VARIANTS_RE = re.compile("[\U0001f3fb-\U0001f3ff️]")
+
+
+def emote_keys(text: str) -> set[str]:
+    """What a configured pat emote matches, compared with reaction_key(): empty if it can't be an emote.
+
+    A unicode emoji is itself; a name is a custom emote's name (any case), and a unicode emoji too if it's one of its
+    :shortcodes: (":thumbsup:", ":heart:"), since Discord lets people type those.
+    """
+    text = text.strip()
+    if emoji.is_emoji(text):
+        return {reaction_key(text)}
+    match = CUSTOM_EMOTE_RE.fullmatch(text)
+    if not match:
+        return set()
+    name = (match.group(1) or match.group(2)).lower()
+    unicode = emoji.emojize(f":{name}:", language="alias")
+    return {name, reaction_key(unicode)} if emoji.is_emoji(unicode) else {name}
+
+
+def reaction_key(name: str) -> str:
+    """A reaction's emoji.name (a custom emote's name, or the unicode emoji itself), as emote_keys() gives them."""
+    return EMOJI_VARIANTS_RE.sub("", name).lower()
 
 
 class Pats:
     """Replies to pats on the bot's messages, at most once per channel every COOLDOWN_SECONDS."""
 
-    def __init__(self, client: discord.Client, emote: str, skip_channels: Iterable[int] = ()):
+    def __init__(self, client: discord.Client, emotes: Iterable[str], skip_channels: Iterable[int] = ()):
         self.client = client
-        self.emote = emote.strip().strip(":").lower()  # "ToadPat", ":ToadPat:" and "toadpat" all match; "" is off
+        self.keys = set().union(*map(emote_keys, emotes))  # empty: pats are off
         self.skip_channels = frozenset(skip_channels)
         self.last_reply: dict[int, float] = {}  # channel id -> time.monotonic() of its last pat reply
 
     def is_pat(self, payload: discord.RawReactionActionEvent) -> bool:
         name = payload.emoji.name  # a custom emote's name, or the unicode emoji itself; None for a deleted emote
-        return bool(self.emote) and name is not None and name.lower() == self.emote
+        return name is not None and reaction_key(name) in self.keys
 
     async def on_reaction(self, payload: discord.RawReactionActionEvent) -> None:
         """Someone (not a bot) reacted: if it's a pat on one of the bot's messages, reply with a happy noise."""

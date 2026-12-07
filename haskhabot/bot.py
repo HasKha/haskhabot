@@ -5,7 +5,7 @@ Features live in their own modules, each turned on per channel in config.json; t
 - event threads (threads.py) on new event posts ("threads");
 - signup reactions (signups.py) on new event posts ("signup_reactions");
 - reminders (reminders.py) set with /remind;
-- pats (pats.py): a happy noise for a :ToadPat: on the bot's own messages, in any channel but list channels;
+- pats (pats.py): a happy noise for a pat emote (:ToadPat:) on the bot's own messages, in any channel but lists;
 - slash commands (commands.py).
 """
 
@@ -41,7 +41,7 @@ class HaskhaBot(discord.Client):
         self.reactions: dict[int, ReactionChannel] = {}  # reaction channel id -> its signup reactions
         self.threads: dict[int, ThreadChannel] = {}  # thread channel id -> its event threads
         self.reminders = Reminders()
-        self.pats = Pats(self, "")  # rebuilt by build()
+        self.pats = Pats(self, ())  # rebuilt by build()
         self.tree = app_commands.CommandTree(self)
 
     def build(self) -> None:
@@ -55,7 +55,7 @@ class HaskhaBot(discord.Client):
                 self.by_channel.setdefault(channel_id, []).append(m)
         self.threads = {i: ThreadChannel(self, i) for i in self.config.channels_with("threads")}
         self.reactions = {i: ReactionChannel(self, i) for i in self.config.channels_with("signup_reactions")}
-        self.pats = Pats(self, self.config.pat_emote, skip_channels=[m.list_id for m in self.mappings])
+        self.pats = Pats(self, self.config.pat_emotes, skip_channels=[m.list_id for m in self.mappings])
 
     async def setup_hook(self) -> None:
         # Built here, not in __init__: asyncio.Lock/Event need the running loop on older Pythons.

@@ -13,13 +13,13 @@ SOURCE = {"id": 1, "list_in": [2]}
 
 @pytest.fixture
 def load_file(tmp_path):
-    """read_config_file against a file holding `data` (str written as-is, else JSON), or no file if None."""
+    """read_config_file's channels, from a file holding `data` (str written as-is, else JSON), or no file if None."""
 
     def load_file(data):
         path = tmp_path / "config.json"
         if data is not None:
             path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
-        return read_config_file(path)
+        return read_config_file(path).channels
 
     return load_file
 
@@ -138,14 +138,38 @@ def test_config_file_env_var_picks_the_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DISCORD_TOKEN", "abc")
     monkeypatch.setenv("CONFIG_FILE", str(other))
-    monkeypatch.delenv("PAT_EMOTE", raising=False)
     assert load_config().channels == (ChannelConfig(3, threads=True),)
-    assert load_config().pat_emote == "ToadPat"  # on by default
-    monkeypatch.setenv("PAT_EMOTE", "")
-    assert load_config().pat_emote == ""  # off
 
 
 def test_example_config_is_valid():
     """config.example.json is what people copy: it must load."""
     example = Path(__file__).resolve().parent.parent / "config.example.json"
     assert read_config_file(example)
+
+
+# --- pat_emotes ---
+
+def read_pats(tmp_path, data):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"channels": [SOURCE], **data}), encoding="utf-8")
+    return read_config_file(path).pat_emotes
+
+
+def test_pat_emotes_default_to_toadpat(tmp_path):
+    assert read_pats(tmp_path, {}) == ("ToadPat",)
+
+
+@pytest.mark.parametrize("emotes", [[], ["ToadPat", ":thumbsup:", "👍", "<:ToadPat:123>"]])
+def test_pat_emotes_are_read(tmp_path, emotes):
+    assert read_pats(tmp_path, {"pat_emotes": emotes}) == tuple(emotes)  # [] turns pats off
+
+
+@pytest.mark.parametrize("emotes, message", [
+    ("ToadPat", "must be a list"),
+    ([123], "must be a list"),
+    (["toad pat"], 'has "toad pat", which isn.t an emote'),
+    ([""], "isn't an emote"),
+])
+def test_invalid_pat_emotes(tmp_path, emotes, message):
+    with pytest.raises(ValueError, match=message):
+        read_pats(tmp_path, {"pat_emotes": emotes})

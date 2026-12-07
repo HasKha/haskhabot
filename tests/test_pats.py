@@ -10,7 +10,7 @@ from conftest import HTTP_ERROR, client_for
 
 from haskhabot import pats
 from haskhabot.bot import HaskhaBot
-from haskhabot.pats import NOISES, TOAD
+from haskhabot.pats import NOISES, TOAD, Pats
 from haskhabot.settings import Config
 
 
@@ -68,6 +68,41 @@ def test_the_emote_name_is_matched_whatever_the_case(clock):
     assert len(replies.sent) == 1
 
 
+THUMBS_UP, HEART = "👍", "❤️"
+
+
+@pytest.mark.parametrize("configured, reacted", [
+    (":ToadPat:", "ToadPat"),
+    ("<:ToadPat:123>", "ToadPat"),  # copied from Discord as \:ToadPat:
+    (":thumbsup:", THUMBS_UP),  # a shortcode, as typed in Discord
+    ("thumbsup", THUMBS_UP),
+    (THUMBS_UP, THUMBS_UP),
+    (THUMBS_UP, THUMBS_UP + "🏽"),  # with a skin tone
+    (":heart:", HEART),
+    (":heart:", "❤"),  # without the emoji-style selector
+])
+def test_configured_emotes_match_their_reactions(configured, reacted):
+    assert Pats(None, ["Other", configured]).is_pat(NS(emoji=NS(name=reacted)))
+
+
+@pytest.mark.parametrize("configured, reacted", [
+    (":thumbsup:", "👎"),  # thumbs down
+    ("ToadPat", "ToadPats"),
+])
+def test_other_emotes_dont_match(configured, reacted):
+    assert not Pats(None, [configured]).is_pat(NS(emoji=NS(name=reacted)))
+
+
+def test_every_listed_emote_is_a_pat(clock):
+    client, _ = client_for((1, 2), threads=False, thread_channels=())
+    client.config = Config(token="x", channels=client.config.channels, pat_emotes=("ToadPat", ":thumbsup:"))
+    client.build()
+    client.get_partial_messageable = replies = Replies()
+    pat(client, emote=THUMBS_UP, channel_id=3)
+    pat(client, emote="ToadPat", channel_id=4)
+    assert [c for c, _, _ in replies.sent] == [3, 4]
+
+
 @pytest.mark.parametrize("kwargs", [
     dict(emote="tank"),  # another emote
     dict(emote=None),  # a deleted custom emote has no name
@@ -98,8 +133,8 @@ def test_pats_are_answered_in_threads_and_unconfigured_channels(clock):
     assert [c for c, _, _ in replies.sent] == [123]
 
 
-def test_an_empty_pat_emote_turns_it_off(clock):
-    client = HaskhaBot(Config(token="x", channels=(), pat_emote=""))
+def test_an_empty_pat_emotes_list_turns_it_off(clock):
+    client = HaskhaBot(Config(token="x", channels=(), pat_emotes=()))
     client._connection.user = NS(id=99)
     client.build()
     client.get_partial_messageable = replies = Replies()
