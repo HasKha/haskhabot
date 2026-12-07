@@ -48,10 +48,11 @@ def register(bot: HaskhaBot) -> None:
         await remind(bot, interaction, minutes)
 
 
-async def fetch_event_post(bot: HaskhaBot, interaction: discord.Interaction):
+async def fetch_event_post(bot: HaskhaBot, interaction: discord.Interaction, *, require_event: bool = True):
     """(source channel, event post) for the thread the command ran in, or None after replying why not.
 
-    Defers the reply first: fetching the post can take longer than Discord's 3 seconds.
+    Defers the reply first: fetching the post can take longer than Discord's 3 seconds. With require_event off,
+    a post that isn't an event post is returned too, for a command that explains that better itself.
     """
     thread = interaction.channel
     source = bot.event_source(thread)
@@ -60,11 +61,16 @@ async def fetch_event_post(bot: HaskhaBot, interaction: discord.Interaction):
         return None
     await interaction.response.defer()
     try:
-        return source, await source.fetch_message(thread.id)
+        message = await source.fetch_message(thread.id)
     except discord.HTTPException:
         log.exception("[%s] Couldn't read the event post for %s", source.id, thread.id)
         await interaction.followup.send("Couldn't read that post.", ephemeral=True)
         return None
+    # A thread on a chat message, in a channel whose posts aren't listed.
+    if require_event and extract_entry(message, 1) is None:
+        await interaction.followup.send(NOT_AN_EVENT_THREAD, ephemeral=True)
+        return None
+    return source, message
 
 
 async def list_signups(bot: HaskhaBot, interaction: discord.Interaction) -> None:
@@ -100,7 +106,7 @@ async def ping_chosen(bot: HaskhaBot, interaction: discord.Interaction) -> None:
 
 
 async def remind(bot: HaskhaBot, interaction: discord.Interaction, minutes: int) -> None:
-    found = await fetch_event_post(bot, interaction)
+    found = await fetch_event_post(bot, interaction, require_event=False)  # refusal() says why there's no time
     if found is None:
         return
     source, message = found

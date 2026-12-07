@@ -1,11 +1,13 @@
-"""Event threads: a thread for each new event post in a source channel, with the people who join in added to it.
+"""Event threads: a thread for each new event post in a channel with "threads" on, with the people who join in
+added to it.
 
-The bot opens the thread when the post is sent and adds the poster. Whoever reacts to a listed post later (to
-sign up, or any other reaction) is added to its thread, whoever opened it.
+The bot opens the thread when the post is sent and adds the poster. Whoever reacts to an event post later (to
+sign up, or any other reaction) is added to its thread, whoever opened it. The channel needn't be listed anywhere.
 """
 
 from __future__ import annotations
 
+import collections
 import logging
 import re
 
@@ -15,7 +17,7 @@ from .events import TIMESTAMP_RE, extract_entry, forwarded_from, make_preview, m
 
 log = logging.getLogger("haskhabot")
 
-# Optional, in each source channel: only event threads need them.
+# Optional, in each thread channel: only event threads need them.
 THREAD_PERMISSIONS = ("create_public_threads", "send_messages_in_threads")
 AUTO_ARCHIVE_MINUTES = 10080  # a week, Discord's longest: events are often posted days ahead
 THREAD_NAME_LIMIT = 100  # Discord's limit
@@ -24,6 +26,7 @@ CUSTOM_EMOTE_NAME_RE = re.compile(r"<a?:(\w+):\d+>")
 MENTION_MARKUP_RE = re.compile(r"<(?:@[!&]?|#)\d+>")
 MARKDOWN_RE = re.compile(r"[*_~`|]")
 TRIM = " \t-–—·|:,"
+NO_THREAD_MEMORY = 1000  # posts known to have no thread, so reactions to chat messages cost one lookup each
 
 
 def thread_name(text: str) -> str:
@@ -47,13 +50,16 @@ def opens_thread(message: discord.Message) -> bool:
 
 
 class ThreadChannel:
-    """Event threads in one source channel. One per channel, however many lists it feeds."""
+    """Event threads in one channel. One per channel, however many lists it feeds."""
 
     def __init__(self, client: discord.Client, channel_id: int):
         self.client = client
         self.channel_id = channel_id
         self.label = str(channel_id)
         self.state = "ok"  # last known state: "ok", "no permission" or "not found"
+        # Posts whose thread lookup found none, most recent last. A thread opened later is in the client's cache,
+        # which is looked at first, so this never hides one.
+        self.no_thread: collections.OrderedDict[int, None] = collections.OrderedDict()
 
     def where(self) -> str:
         """'#name' for logs, or the ID if the channel can't be found."""
@@ -63,8 +69,7 @@ class ThreadChannel:
     def check(self) -> bool:
         """Whether the bot may open threads and add people to them here; warns when that changes.
 
-        Optional: without it the bot just doesn't open threads, and everything else keeps working. A channel
-        that can't be found isn't reported here: its list already logs that.
+        Optional: without it the bot just doesn't open threads, and everything else keeps working.
         """
         channel = self.client.get_channel(self.channel_id)
         if not isinstance(channel, discord.abc.GuildChannel):
@@ -76,7 +81,10 @@ class ThreadChannel:
         if state != self.state:
             if state == "ok":
                 log.info("[%s] Event threads are back on", self.where())
-            elif state == "no permission":
+            elif state == "not found":
+                log.warning("[%s] Thread channel not found (wrong ID in config.json, or the bot isn't in that "
+                            "server): no event threads there. Everything else keeps working.", self.label)
+            else:
                 log.warning("[%s] Missing Create Public Threads or Send Messages in Threads: new posts won't get "
                             "event threads until they're granted. Everything else keeps working.", self.where())
         self.state = state
@@ -95,20 +103,34 @@ class ThreadChannel:
         if not message.author.bot:  # an event bot's post: nobody to add
             await self.add(thread, message.author)
 
-    async def add_to_thread(self, post_id: int, user: discord.abc.Snowflake) -> None:
-        """Add `user` to the thread started from post `post_id`, if it has one."""
+    async def add_reactor(self, post_id: int, user: discord.abc.Snowflake) -> None:
+        """Someone reacted to post `post_id`: add them to its thread, if it's an event post with one."""
         if not self.check():
             return
         thread = self.client.get_channel(post_id)  # a thread started from a message shares its id
         if thread is None:  # not cached: archived, or there's no thread
+            if post_id in self.no_thread:
+                return
             try:
                 thread = await self.client.fetch_channel(post_id)
             except discord.NotFound:
-                return  # the post has no thread
+                self.no_thread[post_id] = None
+                while len(self.no_thread) > NO_THREAD_MEMORY:
+                    self.no_thread.popitem(last=False)
+                return
             except discord.HTTPException as e:
                 log.warning("[%s] Couldn't look up the thread of %s: %s", self.label, post_id, e)
                 return
-        if getattr(thread, "parent_id", None) == self.channel_id:
+        if getattr(thread, "parent_id", None) != self.channel_id:
+            return
+        try:
+            post = await self.client.get_channel(self.channel_id).fetch_message(post_id)
+        except discord.NotFound:
+            return  # the post was deleted, leaving its thread
+        except discord.HTTPException as e:
+            log.warning("[%s] Couldn't read %s: %s", self.label, post_id, e)
+            return
+        if extract_entry(post, 1) is not None:  # not a thread someone opened on a chat message
             await self.add(thread, user)
 
     async def add(self, thread: discord.Thread, user: discord.abc.Snowflake) -> None:

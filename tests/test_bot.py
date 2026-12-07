@@ -11,11 +11,11 @@ from conftest import CONFIG
 from haskhabot import bot
 from haskhabot.bot import HaskhaBot
 from haskhabot.mapping import Mapping
-from haskhabot.settings import Config, MappingConfig
+from haskhabot.settings import ChannelConfig, Config
 
 
-def config(*mappings):
-    return Config(token="x", mappings=mappings, preview_lines=3, history_limit=None, keep_seconds=0)
+def config(*channels):
+    return Config(token="x", channels=channels, keep_seconds=0)
 
 
 def mapping(source, list_):
@@ -54,7 +54,7 @@ class RecordingReactions:
 
 def test_build_groups_lists_and_routes_shared_channels():
     # source 1 feeds lists 2 and 3; list 3 also collects source 4
-    client = HaskhaBot(config(MappingConfig(1, 2), MappingConfig(1, 3), MappingConfig(4, 3)))
+    client = HaskhaBot(config(ChannelConfig(1, list_in=(2, 3), signup_reactions=True), ChannelConfig(4, list_in=(3,), signup_reactions=True)))
     client.build()
     lists = {m.list_id: m.source_ids for m in client.mappings}
     assert lists == {2: (1,), 3: (1, 4)}
@@ -64,7 +64,7 @@ def test_build_groups_lists_and_routes_shared_channels():
 
 
 def test_client_routes_events_to_every_list_using_the_channel():
-    client = HaskhaBot(config(MappingConfig(1, 2), MappingConfig(1, 3), MappingConfig(4, 3)))
+    client = HaskhaBot(config(ChannelConfig(1, list_in=(2, 3), signup_reactions=True), ChannelConfig(4, list_in=(3,), signup_reactions=True)))
     a, b = RecordingMapping("list 2", (1,)), RecordingMapping("list 3", (1, 4))
     r1, r4 = RecordingReactions(), RecordingReactions()
     client.by_channel = {1: [a, b], 2: [a], 3: [b], 4: [b]}

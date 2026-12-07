@@ -114,7 +114,7 @@ class ReactionChannel:
             if state == "ok":
                 log.info("[%s] Signup reactions are back on", self.where())
             elif state == "not found":
-                log.warning("[%s] Reaction channel not found (wrong ID in reaction_channels, or the bot isn't in "
+                log.warning("[%s] Reaction channel not found (wrong ID in config.json, or the bot isn't in "
                             "that server): no signup reactions there. Everything else keeps working.", self.label)
             else:
                 log.warning("[%s] Missing Add Reactions: new posts won't get signup reactions until it's "

@@ -20,7 +20,7 @@ from haskhabot.events import (
     render_pages,
     upcoming,
 )
-from haskhabot.settings import Config, MappingConfig
+from haskhabot.settings import ChannelConfig, Config
 from haskhabot.mapping import EMPTY_EMOJI, MAX_WAIT_SECONDS, Mapping
 from conftest import CONFIG, FakeChannel
 
@@ -51,7 +51,7 @@ def snapshot(content="", embeds=(), components=()):
 
 
 def config(**overrides):
-    values = dict(token="x", mappings=(MappingConfig(1, 2),), preview_lines=3,
+    values = dict(token="x", channels=(ChannelConfig(1, list_in=(2,)),), preview_lines=3,
                   history_limit=None, keep_seconds=4 * HOUR)
     return Config(**{**values, **overrides})
 

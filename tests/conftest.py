@@ -15,13 +15,13 @@ import discord
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from haskhabot.bot import HaskhaBot  # noqa: E402 (needs the path above)
-from haskhabot.settings import Config, MappingConfig  # noqa: E402
+from haskhabot.settings import ChannelConfig, Config  # noqa: E402
 
 SHIELD = "\U0001f6e1️"
 HEART = "\U0001f49a"
 CUSTOM = "<:tank:111>"
 EVENT = "Raid <t:1790000000:F>"
-CONFIG = Config(token="x", mappings=(), preview_lines=3, history_limit=None, keep_seconds=0)
+CONFIG = Config(token="x", channels=(), keep_seconds=0)
 VISIBLE = dict(view_channel=True, read_message_history=True)
 THREADS = dict(create_public_threads=True, send_messages_in_threads=True)
 HTTP_ERROR = NS(status=400, reason="Bad Request")
@@ -81,20 +81,25 @@ def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1
     )
 
 
-def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None):
-    """A built HaskhaBot for (source, list) pairs whose source channels do or don't grant Add Reactions, and the
-    permissions for event threads.
+def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None, thread_channels=None):
+    """A built HaskhaBot for (source, list) pairs, configured as in config.json.
 
-    Returns the client and its channels dict, which tests can change to simulate permission changes; the
-    client's own user id is 99.
+    Signup reactions and threads are on in `reaction_channels` and `thread_channels`, or in every source when
+    those are None. Every channel grants Add Reactions and the thread permissions, or doesn't. Returns the
+    client and its channels dict, which tests can change to simulate permission changes; the client's own
+    user id is 99.
     """
-    thread_permissions = THREADS if threads else {}
-    channels = {s: FakeChannel(f"src{s}", **VISIBLE, **thread_permissions, add_reactions=add_reactions)
-                for s, _ in pairs}
-    for c in reaction_channels or ():
-        channels.setdefault(c, FakeChannel(f"react{c}", **VISIBLE, add_reactions=add_reactions))
-    config = Config(token="x", mappings=tuple(MappingConfig(s, l) for s, l in pairs), preview_lines=3,
-                    history_limit=None, keep_seconds=0, reaction_channels=reaction_channels)
+    sources = tuple(dict.fromkeys(s for s, _ in pairs))
+    react_in = sources if reaction_channels is None else reaction_channels
+    thread_in = sources if thread_channels is None else thread_channels
+    config = Config(token="x", keep_seconds=0, channels=tuple(
+        ChannelConfig(c, list_in=tuple(l for s, l in pairs if s == c), signup_reactions=c in react_in,
+                      threads=c in thread_in)
+        for c in dict.fromkeys((*sources, *react_in, *thread_in))
+    ))
+    permissions = {**VISIBLE, **(THREADS if threads else {}), "add_reactions": add_reactions}
+    channels = {c.id: FakeChannel(f"src{c.id}" if c.list_in else f"chan{c.id}", **permissions)
+                for c in config.channels}
     client = HaskhaBot(config)
     client.get_channel = channels.get
     client._connection.user = NS(id=99)

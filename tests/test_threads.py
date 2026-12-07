@@ -103,6 +103,23 @@ def test_startup_logs_where_threads_are_opened(caplog):
     assert "Opening event threads in: #src1, #src3" in caplog.text
 
 
+# --- channels whose posts aren't listed ---
+
+def test_a_thread_channel_needn_t_be_listed():
+    client, _ = client_for((1, 2), thread_channels=(1, 9))
+    post = fake_message(f"{EVENT} {SHIELD}", channel_id=9)
+    send(client, post)
+    assert len(post.threads) == 1 and post.threads[0].added == [7]
+    assert post.calls == [] and lists(client)[2].entries == {}  # threads only: no reactions, not listed
+
+
+def test_a_listed_channel_can_have_threads_off():
+    client, _ = client_for((1, 2), thread_channels=())
+    post = fake_message(EVENT)
+    send(client, post)
+    assert post.threads == [] and 1 in lists(client)[2].entries
+
+
 # --- adding whoever reacts ---
 
 def react(client, post_id=5, user_id=8, bot=False, channel_id=1):
@@ -110,32 +127,49 @@ def react(client, post_id=5, user_id=8, bot=False, channel_id=1):
     asyncio.run(client.on_raw_reaction_add(payload))
 
 
-def listed_post_with_thread(**thread_options):
-    """A client whose source 1 has listed post 5, and that post's thread (cached in the client)."""
-    client, channels = client_for((1, 2))
-    lists(client)[2].ingest(fake_message(EVENT, mid=5))
-    channels[5] = thread = FakeThread(5, 1, **thread_options)
-    return client, channels, thread
+def post_with_thread(content=EVENT, channel_id=1, **thread_options):
+    """A client with threads on in `channel_id`, whose post 5 says `content` and has a thread, cached in the client.
+
+    Returns the client, its channels, the thread, and the posts channel_id serves (delete one to simulate that).
+    """
+    client, channels = client_for((1, 2), thread_channels=(channel_id,))
+    posts = {5: fake_message(content, mid=5, channel_id=channel_id)}
+
+    async def fetch_message(message_id):
+        if message_id not in posts:
+            raise discord.NotFound(NS(status=404, reason="Not Found"), "Unknown Message")
+        return posts[message_id]
+
+    channels[channel_id].fetch_message = fetch_message
+    channels[5] = thread = FakeThread(5, channel_id, **thread_options)
+    return client, channels, thread, posts
 
 
-def test_reacting_to_a_listed_post_joins_its_thread():
-    client, _, thread = listed_post_with_thread()
+def test_reacting_to_an_event_post_joins_its_thread():
+    client, _, thread, _ = post_with_thread()
     react(client, user_id=8)
     react(client, user_id=99)  # the bot's own signup reactions
     react(client, user_id=6, bot=True)  # another bot
     assert thread.added == [8]
 
 
-def test_reacting_to_a_post_that_isnt_listed_joins_nothing():
-    client, channels, thread = listed_post_with_thread()
-    channels[6] = other = FakeThread(6, 1)
-    react(client, post_id=6)  # a thread on a chat message
-    react(client, channel_id=2)  # the list channel
-    assert other.added == [] and thread.added == []
+def test_reacting_in_a_channel_that_isnt_listed_joins_the_thread_too():
+    client, _, thread, _ = post_with_thread(channel_id=9)
+    react(client, channel_id=9)
+    assert thread.added == [8]
+
+
+def test_reacting_to_a_chat_message_or_elsewhere_joins_nothing():
+    client, _, thread, posts = post_with_thread("chat with a thread someone opened")
+    react(client)
+    react(client, channel_id=2)  # the list channel: no threads there
+    del posts[5]
+    react(client)  # the post was deleted, leaving its thread
+    assert thread.added == []
 
 
 def test_reacting_unarchives_an_old_thread():
-    client, channels, _ = listed_post_with_thread()
+    client, channels, _, _ = post_with_thread()
     archived = FakeThread(5, 1, archived=True)
     del channels[5]  # archived threads aren't cached: fetched instead
 
@@ -147,21 +181,28 @@ def test_reacting_unarchives_an_old_thread():
     assert not archived.archived and archived.added == [8]
 
 
-def test_reacting_to_a_listed_post_without_a_thread_does_nothing(caplog):
-    client, channels, _ = listed_post_with_thread()
+def test_a_post_without_a_thread_is_looked_up_once(caplog):
+    client, channels, _, _ = post_with_thread()
     del channels[5]
+    lookups = []
 
     async def fetch_channel(channel_id):
+        lookups.append(channel_id)
         raise discord.NotFound(NS(status=404, reason="Not Found"), "Unknown Channel")
 
     client.fetch_channel = fetch_channel
     with caplog.at_level(logging.WARNING, logger="haskhabot"):
         react(client)
-    assert caplog.text == ""
+        react(client, user_id=9)
+    assert lookups == [5] and caplog.text == ""
+
+    channels[5] = thread = FakeThread(5, 1)  # someone opens one later: it's in the cache
+    react(client)
+    assert thread.added == [8]
 
 
 def test_a_failure_to_add_someone_is_logged(caplog):
-    client, _, thread = listed_post_with_thread()
+    client, _, thread, _ = post_with_thread()
 
     async def locked(user):
         raise discord.Forbidden(HTTP_ERROR, "Thread is locked")

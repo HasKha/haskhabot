@@ -170,7 +170,7 @@ def test_rescan_lists_existing_posts_but_never_reacts():
     source = FakeChannel("src", **VISIBLE, add_reactions=True)
     source.history = posts
     target = NS(name="list", history=nothing)
-    config = Config(token="x", mappings=(), preview_lines=3, history_limit=None, keep_seconds=1e12)
+    config = Config(token="x", channels=(), keep_seconds=1e12)
     m = Mapping(NS(get_channel={1: source, 2: target}.get, user=None), 2, (1,), config)
     m.check_channels = lambda: []
     asyncio.run(m.rescan())
@@ -232,7 +232,7 @@ def test_reaction_channels_can_include_an_unwatched_channel():
     assert edited.calls == [HEART]
 
 
-@pytest.mark.parametrize("reaction_channels, logged", [((1, 9), "#src1, #react9"), ((), "no channels")])
+@pytest.mark.parametrize("reaction_channels, logged", [((1, 9), "#src1, #chan9"), ((), "no channels")])
 def test_startup_logs_where_reactions_are_added(caplog, reaction_channels, logged):
     client, _ = client_for((1, 2), reaction_channels=reaction_channels)
     client.mappings = []  # nothing to rescan

@@ -1,8 +1,8 @@
 {
-  "mappings": [
-    {"source": 111111111111111111, "list": 222222222222222222},
-    {"source": 111111111111111111, "list": 444444444444444444},
-    {"source": 333333333333333333, "list": 444444444444444444}
-  ],
-  "reaction_channels": [111111111111111111]
+  "channels": [
+    {"id": 111111111111111111, "name": "scheduling", "list_in": [222222222222222222, 444444444444444444],
+     "signup_reactions": true, "threads": true},
+    {"id": 333333333333333333, "name": "partner-events", "list_in": [444444444444444444]},
+    {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true}
+  ]
 }

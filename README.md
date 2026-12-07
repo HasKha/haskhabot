@@ -1,7 +1,11 @@
 # haskhabot
 
-A Discord bot for organizing events posted in a channel. It has no database: on startup it rescans its
-channels, then follows new, edited and deleted posts.
+A Discord bot for organizing events posted in a channel. Each feature is turned on per channel in
+[`config.json`](#configuration). It has no database: on startup it rescans its channels, then follows new,
+edited and deleted posts.
+
+An *event post* is a post with a Discord timestamp (`<t:1760000000:F>`) or "on fill" in it; the features
+below work on those.
 
 | Feature | What it does |
 |---|---|
@@ -19,10 +23,10 @@ Setup: [create the bot in Discord](#create-the-bot-in-discord), [configure it](#
 
 ### Event list
 
-Watches source channels for posts containing Discord timestamps (`<t:1760000000:F>`) and keeps a sorted
-list of them in a list channel: time · author · first lines · link. Events drop off the list 4 hours after
-they start (configurable). Set up as many source → list channel pairs as you like, sharing sources and
-lists between them (see [Configuration](#configuration)). The bot edits its own list messages in place.
+Turned on with `"list_in"`. Watches source channels for event posts and keeps a sorted list of them in a
+list channel: time · author · first lines · link. Events drop off the list 4 hours after they start
+(configurable). A source can feed several lists and a list can collect several sources. The bot edits its
+own list messages in place.
 
 What gets listed:
 
@@ -44,42 +48,39 @@ in one of its sources), the bot logs it and keeps retrying while the other lists
 
 ### Event threads
 
-When an event post (one with a time, or "on fill") is sent in a source channel, the bot opens a thread on it,
+Turned on with `"threads"`, in any channel, listed or not. When an event post is sent there, the bot opens
+a thread on it,
 named after the post's first line, and adds whoever posted it. Forwards don't get a thread, nor do posts
 that existed before the bot started or that only become event posts when edited. If the poster is a bot
 (an event bot), the thread is opened but nobody is added. The thread archives after a week without
 activity, Discord's longest.
 
-When someone reacts to a listed post that has a thread, with any emote, the bot adds them to the thread,
-whoever opened it. A thread archived for inactivity is reopened to add them. The bot's own reactions and
-other bots' don't count.
+When someone reacts to an event post in that channel that has a thread, with any emote, the bot adds them
+to the thread, whoever opened it. A thread archived for inactivity is reopened to add them. The bot's own
+reactions and other bots' don't count.
 
-This needs the **Create Public Threads** and **Send Messages in Threads** permissions in each source
-channel. Without them the bot logs one warning, doesn't open threads or add anyone, and keeps everything
+This needs the **Create Public Threads** and **Send Messages in Threads** permissions in each of these
+channels. Without them the bot logs one warning, doesn't open threads or add anyone, and keeps everything
 else working; it notices within a minute when they're granted.
 
 ### Signup reactions
 
-When a post with a time (or "on fill") is sent in a reaction channel, the bot adds each emote in it, custom
+Turned on with `"signup_reactions"`, in any channel, listed or not. When an event post is sent there, the
+bot adds each emote in it, custom
 or unicode, as a reaction, so people can click one to sign up for that role. When the post is edited,
 only emotes the edit added get a reaction. Each emote is tried once per post, so an emote the bot can't
 use (e.g. a custom one from another server) is skipped with one warning in the log, and a bot that keeps
 editing its own post triggers nothing. Forwards never get reactions, and neither do posts that existed
 before the bot started: the first edit the bot sees of such a post only records its emotes.
 
-The reaction channels are the source channels unless `reaction_channels` in `config.json` says otherwise.
-It is separate from `mappings`: list a channel there to react in it without listing its posts, or leave
-a source out to list its posts without reacting (`"reaction_channels": []` turns reactions off). A list
-channel can't be a reaction channel.
-
-This needs the **Add Reactions** permission in each reaction channel. Without it the bot logs one warning,
+This needs the **Add Reactions** permission in each of these channels. Without it the bot logs one warning,
 doesn't react, and keeps the list and the commands working; it notices within a minute when the
 permission is granted.
 
 ### Commands
 
-The commands run in the thread started from an event post: a listed post, or a post the bot reacted to
-in a reaction channel. Anywhere else they tell you to run them in an event's thread.
+The commands run in the thread started from an event post, in a channel with any feature on. Anywhere else
+they tell you to run them in an event's thread.
 
 #### /listsignups
 
@@ -132,7 +133,7 @@ a reminder whose post becomes one of those is dropped.
    the threads need the extra scope and permissions. The commands register when the bot starts and should show
    up right away; if they don't, reload Discord (Ctrl+R) and check the bot's log for "Couldn't register".
 4. In Discord: **User Settings → Advanced → Developer Mode** on, then right-click each channel →
-   **Copy Channel ID** for each source and list channel you'll put in `config.json`.
+   **Copy Channel ID** for each channel you'll put in `config.json`.
 
 Use a dedicated list channel where only the bot can post: deny **Send Messages** for `@everyone`
 and allow it for the bot.
@@ -141,30 +142,42 @@ and allow it for the bot.
 
 Copy `.env.example` to `.env` and fill in the token; real environment variables override it. With
 Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `config.example.json` to
-`config.json` (git-ignored) and list your channel pairs under `mappings`:
+`config.json` (git-ignored) and give each channel the bot works in an entry under `channels`:
 
 ```json
 {
-  "mappings": [
-    {"source": 111111111111111111, "list": 222222222222222222},
-    {"source": 111111111111111111, "list": 444444444444444444},
-    {"source": 333333333333333333, "list": 444444444444444444}
-  ],
-  "reaction_channels": [111111111111111111]
+  "channels": [
+    {"id": 111111111111111111, "name": "scheduling", "list_in": [222222222222222222, 444444444444444444],
+     "signup_reactions": true, "threads": true},
+    {"id": 333333333333333333, "name": "partner-events", "list_in": [444444444444444444]},
+    {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true}
+  ]
 }
 ```
 
 | Key | |
 |---|---|
-| `mappings` | Required. Each pair sends one source channel's events to one list channel ([Event list](#event-list)). |
-| `reaction_channels` | Optional. Where to add [signup reactions](#signup-reactions) (default: every source channel). |
+| `id` | Required. The channel's ID. |
+| `name` | Optional. A note for whoever reads the file; the bot doesn't use it. |
+| `list_in` | List channels to list this channel's event posts in ([Event list](#event-list)). |
+| `signup_reactions` | `true` to react to event posts with their emotes ([Signup reactions](#signup-reactions)). |
+| `threads` | `true` to open a thread on each event post ([Event threads](#event-threads)). |
 
-A source can feed several lists and a list can collect several sources: above, the first source's events
-appear in both lists, and the second list combines both sources into one list. A channel can't be both a
-source and a list. IDs are plain numbers (no quotes). Unknown keys are rejected, so a misspelled setting
+Every feature is off unless the entry turns it on, and an entry must turn at least one on. Above,
+`scheduling` is listed in two lists and gets reactions and threads; `partner-events` is only listed, in the
+second list, which combines both channels; `fills` isn't listed anywhere but gets reactions and threads.
+
+List channels don't get an entry of their own (the bot would act on its own list posts), and each channel
+has one entry. IDs are plain numbers (no quotes). Unknown keys are rejected, so a misspelled setting
 stops the bot with an error instead of being ignored. After editing `config.json`, restart the bot.
 
-The settings below apply to every pair. `.env` and relative paths, like the default `config.json`,
+Upgrading from the old format with `"mappings"` and `"reaction_channels"`: the bot refuses it with an error.
+Give each source channel an entry whose `list_in` holds the lists its pairs pointed to, with
+`"signup_reactions": true` (the old default) unless `reaction_channels` left it out, and add `"threads": true`
+where you want threads. A channel that was only in `reaction_channels` gets an entry with just
+`"signup_reactions": true`.
+
+The settings below apply to every channel. `.env` and relative paths, like the default `config.json`,
 are looked up in the working directory: run the bot from the folder that holds them.
 
 | Variable | |
@@ -229,8 +242,10 @@ module and its own test file; `bot.py` only builds the features and routes Disco
    events, add a method on the feature and call it from the matching `on_...` handler in `bot.py`.
 2. A slash command goes in `commands.py`: register it in `register()`, and keep the handler to reading
    the interaction and replying.
-3. A new `config.json` key goes in `settings.py` (`CONFIG_KEYS`, validated in `read_config_file`),
-   `config.example.json` and the [Configuration](#configuration) table. A new permission goes in the
+3. A feature that's turned on per channel gets a key in `config.json` channel entries: add it to
+   `ChannelConfig` and `FEATURE_KEYS` in `settings.py` (validated in `read_channel`), build the feature in
+   `HaskhaBot.build` from `config.channels_with(...)`, and add it to `config.example.json` and the
+   [Configuration](#configuration) table. A new permission goes in the
    invite URL's `permissions` number and the list after it.
 4. Add `tests/test_<feature>.py`, and a section under [Features](#features) plus a row in the tables at
    the top and in [Code layout](#code-layout).
