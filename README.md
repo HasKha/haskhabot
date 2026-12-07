@@ -15,6 +15,7 @@ below work on those.
 | [`/listsignups`](#listsignups) | In an event's thread: who signed up for each role. |
 | [`/pingchosen`](#pingchosen) | In an event's thread: pings the people the host chose for each role. |
 | [`/remind`](#remind) | In an event's thread: does the same some minutes before the event starts. |
+| [Pats](#pats) | Reacting to one of the bot's messages with `:ToadPat:` gets a happy toad noise back. |
 
 Setup: [create the bot in Discord](#create-the-bot-in-discord), [configure it](#configuration),
 [run it](#run). Working on the code: [Development](#development).
@@ -118,6 +119,16 @@ the bot drops any that are pending. `/remind` refuses, with an error, "on fill" 
 timestamp (the same case: no fixed start time to count back from), and events that have already started;
 a reminder whose post becomes one of those is dropped.
 
+### Pats
+
+On everywhere, with no `config.json` key: when someone reacts to one of the bot's own messages (a command
+reply, a reminder, ...) with the custom emote `:ToadPat:`, the bot replies to that message with a happy noise,
+like *happy toad noises* 🐸. To use another emote, set `PAT_EMOTE` to its name; set it empty to turn pats off.
+
+To keep it from flooding a channel, the bot answers at most one pat per channel every 15 seconds. It doesn't
+answer pats in list channels (it would mistake its answer for part of the list), nor pats from bots. It needs
+**Send Messages** (or **Send Messages in Threads**) where the patted message is; without it, it logs a warning.
+
 ## Create the bot in Discord
 
 1. Go to <https://discord.com/developers/applications> → **New Application**.
@@ -187,6 +198,7 @@ are looked up in the working directory: run the bot from the folder that holds t
 | `PREVIEW_LINES` | Lines of each post shown in the list (default 3) |
 | `HISTORY_LIMIT` | Messages to scan on startup (default: whole channel) |
 | `KEEP_AFTER_START_HOURS` | How long an event stays listed after it starts (default 4) |
+| `PAT_EMOTE` | Emote name whose reaction on a bot message gets a [happy noise](#pats) (default `ToadPat`; empty turns it off) |
 
 ## Run
 
@@ -230,6 +242,7 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 | Signup reactions, `/listsignups` | `signups.py` (signup emotes, reacting, the tally) | `test_signups.py` |
 | `/pingchosen` | `chosen.py` (who the host chose, read from the post) | `test_chosen.py` |
 | `/remind` | `reminders.py` (pending reminders and when they fire) | `test_reminders.py` |
+| Pats | `pats.py` (answering a pat on the bot's messages) | `test_pats.py` |
 | Slash commands | `commands.py` (registers the commands; each handler replies and calls its feature's module) | with the feature |
 | Client | `bot.py` (builds the features, routes events, retries access) | `test_bot.py` |
 | Settings | `settings.py` (`config.json` and `.env` loading) | `test_settings.py` |

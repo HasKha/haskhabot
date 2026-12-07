@@ -104,6 +104,7 @@ class Config:
     preview_lines: int = 3
     history_limit: int | None = None
     keep_seconds: float = 4 * 3600  # how long an event stays listed after it starts
+    pat_emote: str = "ToadPat"  # reacting with it to a bot message gets a happy noise back; "" turns that off
 
     def lists(self) -> dict[int, tuple[int, ...]]:
         """List channel -> the source channels it collects, in the order they appear in the config."""
@@ -134,4 +135,5 @@ def load_config() -> Config:
         preview_lines=int(os.getenv("PREVIEW_LINES", "3")),
         history_limit=int(history) if history else None,
         keep_seconds=float(os.getenv("KEEP_AFTER_START_HOURS", "4")) * 3600,
+        pat_emote=os.getenv("PAT_EMOTE", "ToadPat"),
     )

@@ -138,7 +138,11 @@ def test_config_file_env_var_picks_the_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DISCORD_TOKEN", "abc")
     monkeypatch.setenv("CONFIG_FILE", str(other))
+    monkeypatch.delenv("PAT_EMOTE", raising=False)
     assert load_config().channels == (ChannelConfig(3, threads=True),)
+    assert load_config().pat_emote == "ToadPat"  # on by default
+    monkeypatch.setenv("PAT_EMOTE", "")
+    assert load_config().pat_emote == ""  # off
 
 
 def test_example_config_is_valid():
