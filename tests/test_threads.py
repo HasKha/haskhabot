@@ -10,7 +10,7 @@ from conftest import (
     send,
 )
 
-from haskhabot.threads import AUTO_ARCHIVE_MINUTES, DEFAULT_THREAD_NAME, THREAD_NAME_LIMIT, thread_name
+from toadbot.threads import AUTO_ARCHIVE_MINUTES, DEFAULT_THREAD_NAME, THREAD_NAME_LIMIT, thread_name
 
 FORWARD = NS(type=discord.MessageReferenceType.forward, jump_url="https://discord.test/orig")
 
@@ -95,7 +95,7 @@ def test_only_source_channels_get_threads():
 def test_a_thread_that_cant_be_opened_is_logged_and_skipped(caplog):
     client, _ = client_for((1, 2))
     post = fake_message(f"{EVENT} {SHIELD}", thread_fails=True)
-    with caplog.at_level(logging.WARNING, logger="haskhabot"):
+    with caplog.at_level(logging.WARNING, logger="toadbot"):
         send(client, post)
     assert "Couldn't open a thread" in caplog.text
     assert post.calls == [SHIELD] and 1 in lists(client)[2].entries  # everything else carries on
@@ -103,14 +103,14 @@ def test_a_thread_that_cant_be_opened_is_logged_and_skipped(caplog):
 
 def test_without_thread_permissions_posts_are_listed_with_one_warning(caplog):
     client, channels = client_for((1, 2), threads=False)
-    with caplog.at_level(logging.WARNING, logger="haskhabot"):
+    with caplog.at_level(logging.WARNING, logger="toadbot"):
         for mid in (1, 2):
             send(client, fake_message(EVENT, mid=mid))
     warnings = [r for r in caplog.records if "Create Public Threads" in r.getMessage()]
     assert len(warnings) == 1 and set(lists(client)[2].entries) == {1, 2}
 
     channels[1] = FakeChannel("src1", **VISIBLE, create_public_threads=True, send_messages_in_threads=True)
-    with caplog.at_level(logging.INFO, logger="haskhabot"):
+    with caplog.at_level(logging.INFO, logger="toadbot"):
         post = fake_message(EVENT, mid=3)
         send(client, post)
     assert "Event threads are back on" in caplog.text and len(post.threads) == 1
@@ -119,7 +119,7 @@ def test_without_thread_permissions_posts_are_listed_with_one_warning(caplog):
 def test_startup_logs_where_threads_are_opened(caplog):
     client, _ = client_for((1, 2), (3, 2), (1, 4))
     client.mappings = []  # no rescans: just the log
-    with caplog.at_level(logging.INFO, logger="haskhabot"):
+    with caplog.at_level(logging.INFO, logger="toadbot"):
         asyncio.run(client.on_ready())
     assert "Opening event threads in: #src1, #src3" in caplog.text
 
@@ -212,7 +212,7 @@ def test_a_post_without_a_thread_is_looked_up_once(caplog):
         raise discord.NotFound(NS(status=404, reason="Not Found"), "Unknown Channel")
 
     client.fetch_channel = fetch_channel
-    with caplog.at_level(logging.WARNING, logger="haskhabot"):
+    with caplog.at_level(logging.WARNING, logger="toadbot"):
         react(client)
         react(client, user_id=9)
     assert lookups == [5] and caplog.text == ""
@@ -229,6 +229,6 @@ def test_a_failure_to_add_someone_is_logged(caplog):
         raise discord.Forbidden(HTTP_ERROR, "Thread is locked")
 
     thread.add_user = locked
-    with caplog.at_level(logging.WARNING, logger="haskhabot"):
+    with caplog.at_level(logging.WARNING, logger="toadbot"):
         react(client)
     assert "Couldn't add 8 to the thread 5" in caplog.text

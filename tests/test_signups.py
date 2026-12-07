@@ -11,10 +11,10 @@ from conftest import (
     send,
 )
 
-from haskhabot import commands, signups
-from haskhabot.mapping import Mapping
-from haskhabot.settings import Config
-from haskhabot.signups import find_emotes, format_signups, signup_emojis, signup_rows
+from toadbot import commands, signups
+from toadbot.mapping import Mapping
+from toadbot.settings import Config
+from toadbot.signups import find_emotes, format_signups, signup_emojis, signup_rows
 
 ANIMATED = "<a:wave:222>"
 FORWARD = NS(type=discord.MessageReferenceType.forward, jump_url="https://discord.test/orig")
@@ -236,7 +236,7 @@ def test_reaction_channels_can_include_an_unwatched_channel():
 def test_startup_logs_where_reactions_are_added(caplog, reaction_channels, logged):
     client, _ = client_for((1, 2), reaction_channels=reaction_channels)
     client.mappings = []  # nothing to rescan
-    with caplog.at_level(logging.INFO, logger="haskhabot"):
+    with caplog.at_level(logging.INFO, logger="toadbot"):
         asyncio.run(client.on_ready())
     assert f"Adding signup reactions in: {logged}" in caplog.text
 
@@ -246,7 +246,7 @@ def test_startup_logs_where_reactions_are_added(caplog, reaction_channels, logge
 def test_without_add_reactions_the_post_is_listed_with_one_warning(caplog):
     client, _ = client_for((1, 2), add_reactions=False)
     first, second = fake_message(f"{EVENT} {SHIELD}", mid=5), fake_message(f"{EVENT} {HEART}", mid=6)
-    with caplog.at_level(logging.WARNING, logger="haskhabot"):
+    with caplog.at_level(logging.WARNING, logger="toadbot"):
         send(client, first)
         send(client, second)
     assert first.calls == second.calls == []  # no doomed API calls
@@ -259,7 +259,7 @@ def test_regaining_add_reactions_is_logged_and_reacting_resumes(caplog):
     client, channels = client_for((1, 2), add_reactions=False)
     assert client.reactions[1].check() is False
     channels[1] = FakeChannel("src1", **VISIBLE, add_reactions=True)
-    with caplog.at_level(logging.INFO, logger="haskhabot"):
+    with caplog.at_level(logging.INFO, logger="toadbot"):
         assert client.reactions[1].check() is True
     assert any("back on" in r.getMessage() for r in caplog.records)
     send(client, message := fake_message(f"{EVENT} {SHIELD}"))
@@ -270,7 +270,7 @@ def test_check_warns_when_add_reactions_is_removed(caplog):
     client, channels = client_for((1, 2))
     assert client.reactions[1].check() is True
     channels[1] = FakeChannel("src1", **VISIBLE, add_reactions=False)
-    with caplog.at_level(logging.WARNING, logger="haskhabot"):
+    with caplog.at_level(logging.WARNING, logger="toadbot"):
         assert client.reactions[1].check() is False
     assert any("Missing Add Reactions" in r.getMessage() for r in caplog.records)
 
@@ -278,7 +278,7 @@ def test_check_warns_when_add_reactions_is_removed(caplog):
 def test_a_reaction_channel_that_isnt_found_says_so(caplog):
     client, channels = client_for((1, 2), reaction_channels=(404,))
     del channels[404]  # a wrong ID: get_channel finds nothing
-    with caplog.at_level(logging.WARNING, logger="haskhabot"):
+    with caplog.at_level(logging.WARNING, logger="toadbot"):
         assert client.reactions[404].check() is False
         assert client.reactions[404].check() is False
     messages = [r.getMessage() for r in caplog.records]
@@ -290,7 +290,7 @@ def test_startup_log_leaves_out_channels_that_cant_react(caplog):
     client, channels = client_for((1, 2), (3, 4), reaction_channels=(1, 3))
     channels[3] = FakeChannel("src3", **VISIBLE, add_reactions=False)
     client.mappings = []  # nothing to rescan
-    with caplog.at_level(logging.INFO, logger="haskhabot"):
+    with caplog.at_level(logging.INFO, logger="toadbot"):
         asyncio.run(client.on_ready())
     assert "Adding signup reactions in: #src1\n" in caplog.text + "\n"
     assert "[#src3] Missing Add Reactions" in caplog.text

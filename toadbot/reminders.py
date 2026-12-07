@@ -15,7 +15,7 @@ import discord
 from .chosen import Rows, chosen_rows, chosen_text, host_id
 from .events import Entry, extract_entry, message_text
 
-log = logging.getLogger("haskhabot")
+log = logging.getLogger("toadbot")
 
 
 def refusal(entry: Entry | None) -> str | None:

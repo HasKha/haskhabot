@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import discord
 from conftest import HEART, SHIELD, client_for, fake_message
 
-from haskhabot import commands, reminders
+from toadbot import commands, reminders
 
 
 START = 1_000_000  # the event's start on ReminderEnv's fake clock

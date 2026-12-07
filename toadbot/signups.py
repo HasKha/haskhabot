@@ -15,7 +15,7 @@ import emoji
 
 from .events import EMBED_LIMIT, extract_entry, forwarded_from, message_text
 
-log = logging.getLogger("haskhabot")
+log = logging.getLogger("toadbot")
 
 CUSTOM_EMOTE_RE = re.compile(r"<a?:\w+:(\d+)>")
 MAX_REACTIONS = 20  # Discord's limit of distinct reactions on one message

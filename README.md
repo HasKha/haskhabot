@@ -1,4 +1,4 @@
-# haskhabot
+# toadbot
 
 A Discord bot for organizing events posted in a channel. Each feature is turned on per channel in
 [`config.json`](#configuration). It has no database: on startup it rescans its channels, then follows new,
@@ -195,14 +195,14 @@ With Python 3.9+:
 ```bash
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt   # Windows; .venv/bin/pip on Linux
-.venv/Scripts/python -m haskhabot
+.venv/Scripts/python -m toadbot
 ```
 
 With Docker (the image holds only the code; mount the config file so it can change without a rebuild):
 
 ```bash
-docker build -t haskhabot .
-docker run -d --name haskhabot --env-file .env -v ./config.json:/app/config.json:ro --restart unless-stopped haskhabot
+docker build -t toadbot .
+docker run -d --name toadbot --env-file .env -v ./config.json:/app/config.json:ro --restart unless-stopped toadbot
 ```
 
 Create `config.json` before starting: if it's missing, Docker mounts an empty directory in its
@@ -220,7 +220,7 @@ place and the bot exits with "Can't read /app/config.json". With Compose, the sa
 
 ### Code layout
 
-Everything is in the `haskhabot/` package; run it with `python -m haskhabot`. Each feature has its own
+Everything is in the `toadbot/` package; run it with `python -m toadbot`. Each feature has its own
 module and its own test file; `bot.py` only builds the features and routes Discord events to them.
 
 | Feature | Module | Tests |
@@ -244,7 +244,7 @@ module and its own test file; `bot.py` only builds the features and routes Disco
    the interaction and replying.
 3. A feature that's turned on per channel gets a key in `config.json` channel entries: add it to
    `ChannelConfig` and `FEATURE_KEYS` in `settings.py` (validated in `read_channel`), build the feature in
-   `HaskhaBot.build` from `config.channels_with(...)`, and add it to `config.example.json` and the
+   `ToadBot.build` from `config.channels_with(...)`, and add it to `config.example.json` and the
    [Configuration](#configuration) table. A new permission goes in the
    invite URL's `permissions` number and the list after it.
 4. Add `tests/test_<feature>.py`, and a section under [Features](#features) plus a row in the tables at

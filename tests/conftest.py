@@ -11,11 +11,11 @@ from types import SimpleNamespace as NS
 
 import discord
 
-# Make the haskhabot package importable from the tests.
+# Make the toadbot package importable from the tests.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from haskhabot.bot import HaskhaBot  # noqa: E402 (needs the path above)
-from haskhabot.settings import ChannelConfig, Config  # noqa: E402
+from toadbot.bot import ToadBot  # noqa: E402 (needs the path above)
+from toadbot.settings import ChannelConfig, Config  # noqa: E402
 
 SHIELD = "\U0001f6e1️"
 HEART = "\U0001f49a"
@@ -82,7 +82,7 @@ def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1
 
 
 def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None, thread_channels=None):
-    """A built HaskhaBot for (source, list) pairs, configured as in config.json.
+    """A built ToadBot for (source, list) pairs, configured as in config.json.
 
     Signup reactions and threads are on in `reaction_channels` and `thread_channels`, or in every source when
     those are None. Every channel grants Add Reactions and the thread permissions, or doesn't. Returns the
@@ -100,7 +100,7 @@ def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None,
     permissions = {**VISIBLE, **(THREADS if threads else {}), "add_reactions": add_reactions}
     channels = {c.id: FakeChannel(f"src{c.id}" if c.list_in else f"chan{c.id}", **permissions)
                 for c in config.channels}
-    client = HaskhaBot(config)
+    client = ToadBot(config)
     client.get_channel = channels.get
     client._connection.user = NS(id=99)
     client.build()
@@ -135,7 +135,7 @@ def reaction(mark, user_ids, me=True):
 
 
 def run_command(client, command, thread, post, *args):
-    """Run a slash command handler from haskhabot.commands in `thread`, whose starter post is `post`.
+    """Run a slash command handler from toadbot.commands in `thread`, whose starter post is `post`.
 
     Returns what the bot replied, as (text or embed description, kwargs) pairs.
     """

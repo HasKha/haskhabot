@@ -21,14 +21,14 @@ from .events import extract_entry, message_text
 from .signups import format_signups, signup_rows
 
 if TYPE_CHECKING:
-    from .bot import HaskhaBot
+    from .bot import ToadBot
 
-log = logging.getLogger("haskhabot")
+log = logging.getLogger("toadbot")
 
 NOT_AN_EVENT_THREAD = "Run this in the thread of an event post."
 
 
-def register(bot: HaskhaBot) -> None:
+def register(bot: ToadBot) -> None:
     """Add every command to the bot's command tree (synced to Discord at startup)."""
 
     @bot.tree.command(name="listsignups", description="List who signed up, by reaction, on this event's post")
@@ -48,7 +48,7 @@ def register(bot: HaskhaBot) -> None:
         await remind(bot, interaction, minutes)
 
 
-async def fetch_event_post(bot: HaskhaBot, interaction: discord.Interaction, *, require_event: bool = True):
+async def fetch_event_post(bot: ToadBot, interaction: discord.Interaction, *, require_event: bool = True):
     """(source channel, event post) for the thread the command ran in, or None after replying why not.
 
     Defers the reply first: fetching the post can take longer than Discord's 3 seconds. With require_event off,
@@ -73,7 +73,7 @@ async def fetch_event_post(bot: HaskhaBot, interaction: discord.Interaction, *, 
     return source, message
 
 
-async def list_signups(bot: HaskhaBot, interaction: discord.Interaction) -> None:
+async def list_signups(bot: ToadBot, interaction: discord.Interaction) -> None:
     found = await fetch_event_post(bot, interaction)
     if found is None:
         return
@@ -91,7 +91,7 @@ async def list_signups(bot: HaskhaBot, interaction: discord.Interaction) -> None
     await interaction.followup.send(embed=embed)
 
 
-async def ping_chosen(bot: HaskhaBot, interaction: discord.Interaction) -> None:
+async def ping_chosen(bot: ToadBot, interaction: discord.Interaction) -> None:
     found = await fetch_event_post(bot, interaction)
     if found is None:
         return
@@ -105,7 +105,7 @@ async def ping_chosen(bot: HaskhaBot, interaction: discord.Interaction) -> None:
                                     allowed_mentions=discord.AllowedMentions(users=True))
 
 
-async def remind(bot: HaskhaBot, interaction: discord.Interaction, minutes: int) -> None:
+async def remind(bot: ToadBot, interaction: discord.Interaction, minutes: int) -> None:
     found = await fetch_event_post(bot, interaction, require_event=False)  # refusal() says why there's no time
     if found is None:
         return

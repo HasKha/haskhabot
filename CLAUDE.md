@@ -1,4 +1,4 @@
-# haskhabot
+# toadbot
 
 A Discord bot (discord.py) that lists timestamped event posts, opens a thread on each, adds signup
 reactions, and has slash commands for an event's thread. User docs, code layout and the checklist for
@@ -37,7 +37,7 @@ adding a feature are in [README.md](README.md) (Features, Development).
   startup, with a readable message.
 - **The bot pings no one by default** (`AllowedMentions.none()`); pass `AllowedMentions(users=True)` only
   on messages meant to ping.
-- **Logs** go to `logging.getLogger("haskhabot")`, prefixed with the channel: `"[%s] ..."`.
+- **Logs** go to `logging.getLogger("toadbot")`, prefixed with the channel: `"[%s] ..."`.
 - **Docs are part of the change.** A user-visible change updates its README section; a new feature adds
   one (see "Adding a feature" in the README). Keep the README written for the people running the bot.
 
@@ -45,5 +45,5 @@ adding a feature are in [README.md](README.md) (Features, Development).
 
 ```bash
 .venv/Scripts/python -m pytest   # tests (Windows; .venv/bin/python on Linux)
-.venv/Scripts/python -m haskhabot   # run (needs .env and config.json)
+.venv/Scripts/python -m toadbot   # run (needs .env and config.json)
 ```
