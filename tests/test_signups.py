@@ -476,3 +476,83 @@ def test_no_async_comprehension_inside_another_comprehension():
             for inner in ast.walk(outer):
                 if inner is not outer and isinstance(inner, comps) and any(g.is_async for g in inner.generators):
                     raise AssertionError(f"{source.name}:{inner.lineno}: async comprehension inside a comprehension")
+
+
+def test_chosen_are_the_names_written_beside_each_emote():
+    post = "\n".join([
+        "Raid <t:1790000000:F> by <@9>", f"{SHIELD} <@1> <@!2>", HEART, f"{CUSTOM} <@2> <@3> <@2>", "note <@4>",
+    ])
+    rows = signups.chosen_rows(post)
+    # Open roles don't count, nor do people mentioned without an emote on their line (<@9>, <@4>: no role,
+    # mentioned for another reason), nor repeats on one line; <@!id> is a mention too.
+    assert rows == [(SHIELD, [1, 2]), (CUSTOM, [2, 3])]
+    text = signups.reminder_text(1790000000, rows)
+    assert text.splitlines()[1:] == [f"{SHIELD} <@1> <@2>", f"{CUSTOM} <@2> <@3>"]
+    assert "<t:1790000000:R>" in text
+
+
+def test_reminder_due_before_anyone_is_chosen_waits_for_the_post_to_be_edited():
+    client, channels = client_for((1, 2))
+    start = 4102444800  # far ahead, so the event isn't "long over"
+    sent = []
+
+    async def send_to_thread(text, **kwargs):
+        sent.append(text)
+
+    thread = NS(id=5, send=send_to_thread)
+    open_post = fake_message(f"Raid <t:{start}:F>\n{SHIELD}\n{HEART}", mid=5)
+
+    async def fetch_message(message_id):
+        return open_post
+
+    channels[1].fetch_message, channels[1].id = fetch_message, 1
+    asyncio.run(client.send_reminder(thread, channels[1], start, fire_at=0))  # due now, nobody chosen
+    assert sent == [] and client.waiting == {5: [(thread, start)]}
+
+    edit(client, fake_message(f"Raid <t:{start}:F>\n{SHIELD} <@1>\n{HEART}", mid=5))
+    assert len(sent) == 1 and f"{SHIELD} <@1>" in sent[0] and HEART not in sent[0]
+    assert client.waiting == {}
+
+    edit(client, fake_message(f"Raid <t:{start}:F>\n{SHIELD} <@1> <@2>", mid=5))
+    assert len(sent) == 1  # sent once
+
+
+def test_remind_errors_without_a_start_time():
+    client, channels = client_for((1, 2))
+    channels[1].id = 1
+    thread = NS(id=5, parent_id=1)
+
+    def run_remind(content):
+        """Run /remind on a post with this content; returns what the bot replied and how many reminders it set."""
+        said = []
+
+        async def fetch_message(message_id):
+            return fake_message(content, mid=5)
+
+        async def defer():
+            pass
+
+        async def followup_send(text, **kwargs):
+            said.append((text, kwargs))
+
+        channels[1].fetch_message = fetch_message
+        interaction = NS(channel=thread, response=NS(defer=defer), followup=NS(send=followup_send))
+
+        async def go():
+            await client.remind(interaction, 30)
+            return len(client.reminders)  # a scheduled reminder is still sleeping; asyncio.run cancels it
+
+        scheduled = asyncio.run(go())
+        (text, kwargs), = said
+        return text, kwargs, scheduled
+
+    for content, expected in [
+        ("Raid, no time given", "no fixed start time"),
+        ("Raid on fill", "no fixed start time"),
+        ("Raid <t:1000000000:F>", "already started"),  # 2001
+    ]:
+        text, kwargs, scheduled = run_remind(content)
+        assert expected in text and kwargs == {"ephemeral": True} and scheduled == 0
+
+    text, kwargs, scheduled = run_remind("Raid <t:4102444800:F>")
+    assert "Reminder set" in text and "ephemeral" not in kwargs and scheduled == 1
