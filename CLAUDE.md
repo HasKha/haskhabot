@@ -1,8 +1,8 @@
 # haskhabot
 
-A Discord bot (discord.py) that lists timestamped event posts, adds signup reactions, and has slash
-commands for an event's thread. User docs, code layout and the checklist for adding a feature are in
-[README.md](README.md) (Features, Development).
+A Discord bot (discord.py) that lists timestamped event posts, opens a thread on each, adds signup
+reactions, and has slash commands for an event's thread. User docs, code layout and the checklist for
+adding a feature are in [README.md](README.md) (Features, Development).
 
 ## Conventions
 

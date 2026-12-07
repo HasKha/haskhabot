@@ -23,6 +23,8 @@ CUSTOM = "<:tank:111>"
 EVENT = "Raid <t:1790000000:F>"
 CONFIG = Config(token="x", mappings=(), preview_lines=3, history_limit=None, keep_seconds=0)
 VISIBLE = dict(view_channel=True, read_message_history=True)
+THREADS = dict(create_public_threads=True, send_messages_in_threads=True)
+HTTP_ERROR = NS(status=400, reason="Bad Request")
 
 
 class FakeChannel(discord.abc.GuildChannel, discord.abc.Messageable):
@@ -36,35 +38,66 @@ class FakeChannel(discord.abc.GuildChannel, discord.abc.Messageable):
         return self._permissions
 
 
-def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1, mid=1):
-    """Just enough of discord.Message for extract_entry and add_reactions; `calls` records reactions added."""
-    calls = []
+class FakeThread:
+    """A thread started from post `id`; `added` records the user ids added to it."""
+
+    def __init__(self, id, parent_id, *, archived=False, name="", auto_archive_duration=None):
+        self.id, self.parent_id, self.archived = id, parent_id, archived
+        self.name, self.auto_archive_duration = name, auto_archive_duration
+        self.added = []
+
+    async def add_user(self, user):
+        if self.archived:
+            raise discord.HTTPException(HTTP_ERROR, "Thread is archived")
+        self.added.append(user.id)
+
+    async def edit(self, *, archived):
+        self.archived = archived
+        return self
+
+
+def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1, mid=1, author_bot=False,
+                 thread_fails=False):
+    """Just enough of discord.Message for the features. `calls` records reactions added, `threads` threads opened."""
+    calls, threads = [], []
 
     async def add_reaction(mark):
         if mark in fail:
-            raise discord.HTTPException(NS(status=400, reason="Bad Request"), "Unknown Emoji")
+            raise discord.HTTPException(HTTP_ERROR, "Unknown Emoji")
         calls.append(mark)
+
+    async def create_thread(*, name, auto_archive_duration):
+        if thread_fails:
+            raise discord.HTTPException(HTTP_ERROR, "A thread has already been created for this message")
+        threads.append(FakeThread(mid, channel_id, name=name, auto_archive_duration=auto_archive_duration))
+        return threads[-1]
 
     return NS(
         id=mid, content=content, components=[], embeds=[], message_snapshots=[], reference=reference,
-        created_at=datetime(2026, 10, 4, tzinfo=timezone.utc), author=NS(id=7, bot=False),
+        created_at=datetime(2026, 10, 4, tzinfo=timezone.utc), author=NS(id=7, bot=author_bot),
         jump_url="https://discord.test/m", channel=NS(id=channel_id),
         reactions=list(reactions), add_reaction=add_reaction, calls=calls,
+        create_thread=create_thread, threads=threads,
     )
 
 
-def client_for(*pairs, add_reactions=True, reaction_channels=None):
-    """A built HaskhaBot for (source, list) pairs whose source channels do or don't grant Add Reactions.
+def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None):
+    """A built HaskhaBot for (source, list) pairs whose source channels do or don't grant Add Reactions, and the
+    permissions for event threads.
 
-    Returns the client and its channels dict, which tests can change to simulate permission changes.
+    Returns the client and its channels dict, which tests can change to simulate permission changes; the
+    client's own user id is 99.
     """
-    channels = {s: FakeChannel(f"src{s}", **VISIBLE, add_reactions=add_reactions) for s, _ in pairs}
+    thread_permissions = THREADS if threads else {}
+    channels = {s: FakeChannel(f"src{s}", **VISIBLE, **thread_permissions, add_reactions=add_reactions)
+                for s, _ in pairs}
     for c in reaction_channels or ():
         channels.setdefault(c, FakeChannel(f"react{c}", **VISIBLE, add_reactions=add_reactions))
     config = Config(token="x", mappings=tuple(MappingConfig(s, l) for s, l in pairs), preview_lines=3,
                     history_limit=None, keep_seconds=0, reaction_channels=reaction_channels)
     client = HaskhaBot(config)
     client.get_channel = channels.get
+    client._connection.user = NS(id=99)
     client.build()
     return client, channels
 

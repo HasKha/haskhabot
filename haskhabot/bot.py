@@ -2,6 +2,7 @@
 
 Features live in their own modules; this file only wires them together:
 - the event list (events.py, mapping.py): timestamped posts in source channels, listed in list channels;
+- event threads (threads.py) on new event posts in the source channels;
 - signup reactions (signups.py) in the reaction channels;
 - reminders (reminders.py) set with /remind;
 - slash commands (commands.py).
@@ -20,6 +21,7 @@ from .mapping import RETRY_SECONDS, Mapping
 from .reminders import Reminders
 from .settings import Config, group_by_list, load_config
 from .signups import ReactionChannel
+from .threads import ThreadChannel
 
 log = logging.getLogger("haskhabot")
 
@@ -35,20 +37,22 @@ class HaskhaBot(discord.Client):
         self.mappings: list[Mapping] = []
         self.by_channel: dict[int, list[Mapping]] = {}  # source and list channel ids -> the lists using them
         self.reactions: dict[int, ReactionChannel] = {}  # reaction channel id -> its signup reactions
+        self.threads: dict[int, ThreadChannel] = {}  # source channel id -> its event threads
         self.reminders = Reminders()
         self.tree = app_commands.CommandTree(self)
 
     def build(self) -> None:
-        """One Mapping per list channel, routing by channel id, and one ReactionChannel per reaction channel."""
+        """One Mapping per list channel, routing by channel id, one ThreadChannel per source channel and one
+        ReactionChannel per reaction channel."""
         lists = group_by_list(self.config.mappings)
         self.mappings = [Mapping(self, list_id, sources, self.config) for list_id, sources in lists.items()]
         self.by_channel = {}
         for m in self.mappings:
             for channel_id in (*m.source_ids, m.list_id):
                 self.by_channel.setdefault(channel_id, []).append(m)
-        react_in = self.config.reaction_channels
-        if react_in is None:
-            react_in = tuple(dict.fromkeys(pair.source_id for pair in self.config.mappings))
+        sources = tuple(dict.fromkeys(pair.source_id for pair in self.config.mappings))
+        self.threads = {channel_id: ThreadChannel(self, channel_id) for channel_id in sources}
+        react_in = sources if self.config.reaction_channels is None else self.config.reaction_channels
         self.reactions = {channel_id: ReactionChannel(self, channel_id) for channel_id in react_in}
 
     async def setup_hook(self) -> None:
@@ -67,6 +71,8 @@ class HaskhaBot(discord.Client):
         log.info("Logged in as %s", self.user)
         reacting = [r.where() for r in self.reactions.values() if r.check()]  # check() warns about the rest
         log.info("Adding signup reactions in: %s", ", ".join(reacting) or "no channels")
+        threading = [t.where() for t in self.threads.values() if t.check()]  # check() warns about the rest
+        log.info("Opening event threads in: %s", ", ".join(threading) or "no channels")
         # Concurrently, so a big channel's history scan doesn't delay the other lists.
         await asyncio.gather(*(m.rescan_logged() for m in self.mappings))
 
@@ -78,8 +84,8 @@ class HaskhaBot(discord.Client):
         await self.wait_until_ready()
         while not self.is_closed():
             await asyncio.sleep(RETRY_SECONDS)
-            for reactions in self.reactions.values():
-                reactions.check()  # warns if Add Reactions was removed or granted since last time
+            for optional in (*self.reactions.values(), *self.threads.values()):
+                optional.check()  # warns if an optional permission was removed or granted since last time
             await asyncio.gather(*(m.recheck_access() for m in self.mappings))
 
     def event_source(self, thread) -> discord.abc.Messageable | None:
@@ -94,6 +100,8 @@ class HaskhaBot(discord.Client):
         channel_id = message.channel.id
         for mapping in self.by_channel.get(channel_id, []):
             mapping.on_message(message)
+        if channel_id in self.threads:  # before reacting, so people who react right away have a thread to join
+            await self.threads[channel_id].open_thread(message)
         if channel_id in self.reactions:
             await self.reactions[channel_id].add_reactions(message)
 
@@ -116,6 +124,14 @@ class HaskhaBot(discord.Client):
             mapping.on_message(message)
         if reactions is not None:
             await reactions.add_reactions(message, edited=True)  # only emotes the edit added
+
+    async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
+        """Someone reacted: add them to the post's thread, if it's a listed post that has one."""
+        threads = self.threads.get(payload.channel_id)
+        if threads is None or payload.user_id == self.user.id or (payload.member and payload.member.bot):
+            return  # the bot's own signup reactions, and other bots, join nothing
+        if any(payload.message_id in m.entries for m in self.by_channel[payload.channel_id]):
+            await threads.add_to_thread(payload.message_id, discord.Object(payload.user_id))
 
     async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent) -> None:
         self.forget({payload.message_id}, payload.channel_id)

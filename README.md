@@ -6,6 +6,7 @@ channels, then follows new, edited and deleted posts.
 | Feature | What it does |
 |---|---|
 | [Event list](#event-list) | Keeps a sorted list of upcoming events (posts with a Discord timestamp) in another channel. |
+| [Event threads](#event-threads) | Opens a thread on each new event post, with the poster and everyone who reacts added to it. |
 | [Signup reactions](#signup-reactions) | Reacts to each new event post with the emotes in it, so people can click one to sign up for that role. |
 | [`/listsignups`](#listsignups) | In an event's thread: who signed up for each role. |
 | [`/pingchosen`](#pingchosen) | In an event's thread: pings the people the host chose for each role. |
@@ -40,6 +41,22 @@ Plain links to messages in other servers can't be read: the bot only sees server
 
 Each list channel works on its own: if one can't be reached (wrong ID, missing permissions in it or
 in one of its sources), the bot logs it and keeps retrying while the other lists carry on.
+
+### Event threads
+
+When an event post (one with a time, or "on fill") is sent in a source channel, the bot opens a thread on it,
+named after the post's first line, and adds whoever posted it. Forwards don't get a thread, nor do posts
+that existed before the bot started or that only become event posts when edited. If the poster is a bot
+(an event bot), the thread is opened but nobody is added. The thread archives after a week without
+activity, Discord's longest.
+
+When someone reacts to a listed post that has a thread, with any emote, the bot adds them to the thread,
+whoever opened it. A thread archived for inactivity is reopened to add them. The bot's own reactions and
+other bots' don't count.
+
+This needs the **Create Public Threads** and **Send Messages in Threads** permissions in each source
+channel. Without them the bot logs one warning, doesn't open threads or add anyone, and keeps everything
+else working; it notices within a minute when they're granted.
 
 ### Signup reactions
 
@@ -108,10 +125,11 @@ a reminder whose post becomes one of those is dropped.
    - Enable **Message Content Intent** (required to read the posts).
    - Optionally turn off **Public Bot** so only you can invite it.
 3. **OAuth2** tab → copy the **Client ID**, then open this URL (replace `CLIENT_ID`) and pick your server:
-   `https://discord.com/oauth2/authorize?client_id=CLIENT_ID&scope=bot%20applications.commands&permissions=85056`
-   (View Channels, Send Messages, Embed Links, Read Message History, Add Reactions.)
-   Already invited the bot? Open the new URL again to re-invite it: the slash commands and the
-   reactions need the extra scope and permissions. The commands register when the bot starts and should show
+   `https://discord.com/oauth2/authorize?client_id=CLIENT_ID&scope=bot%20applications.commands&permissions=309237730368`
+   (View Channels, Send Messages, Embed Links, Read Message History, Add Reactions, Create Public Threads,
+   Send Messages in Threads.)
+   Already invited the bot? Open the new URL again to re-invite it: the slash commands, the reactions and
+   the threads need the extra scope and permissions. The commands register when the bot starts and should show
    up right away; if they don't, reload Discord (Ctrl+R) and check the bot's log for "Couldn't register".
 4. In Discord: **User Settings → Advanced → Developer Mode** on, then right-click each channel →
    **Copy Channel ID** for each source and list channel you'll put in `config.json`.
@@ -195,6 +213,7 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 | Feature | Module | Tests |
 |---|---|---|
 | Event list | `events.py` (reading a post into an entry, rendering the list), `mapping.py` (one list channel and its sources: scanning, syncing, permission checks) | `test_event_list.py` |
+| Event threads | `threads.py` (opening a thread on a new event post, adding the people who react) | `test_threads.py` |
 | Signup reactions, `/listsignups` | `signups.py` (signup emotes, reacting, the tally) | `test_signups.py` |
 | `/pingchosen` | `chosen.py` (who the host chose, read from the post) | `test_chosen.py` |
 | `/remind` | `reminders.py` (pending reminders and when they fire) | `test_reminders.py` |
@@ -202,7 +221,7 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 | Client | `bot.py` (builds the features, routes events, retries access) | `test_bot.py` |
 | Settings | `settings.py` (`config.json` and `.env` loading) | `test_settings.py` |
 
-`tests/conftest.py` holds the fakes the tests share (`fake_message`, `client_for`, `run_command`, ...).
+`tests/conftest.py` holds the fakes the tests share (`fake_message`, `FakeThread`, `client_for`, `run_command`, ...).
 
 ### Adding a feature
 
