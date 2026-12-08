@@ -15,6 +15,7 @@ below work on those.
 | [`/listsignups`](#listsignups) | In an event's thread: who signed up for each role. |
 | [`/pingchosen`](#pingchosen) | In an event's thread: pings the people the host chose for each role. |
 | [`/remind`](#remind) | In an event's thread: does the same some minutes before the event starts. |
+| [`/remindme`](#remindme) | In an event's thread: DMs you some minutes before the event starts. |
 | [Pats](#pats) | Reacting to one of the bot's messages with `:ToadPat:` (or other emotes you pick) gets a happy toad noise back. |
 
 Setup: [create the bot in Discord](#create-the-bot-in-discord), [configure it](#configuration),
@@ -86,7 +87,9 @@ they tell you to run them in an event's thread.
 #### /listsignups
 
 Replies with one line per signup emote: the count and who reacted. Only the bot's own emotes are listed,
-and the bot itself isn't counted.
+and the bot itself isn't counted. A small line at the bottom gives the number of players: everyone
+signed up, counted once however many emotes they picked, plus the host (the post's author). When a bot posted
+the event there's no host, and the line doesn't mention one.
 
 #### /pingchosen
 
@@ -101,6 +104,13 @@ into the post: edit it so the line for a role has the emote followed by @mention
 
 `/pingchosen` replies with those lines and pings everyone on them, plus the host (whoever made the post,
 unless it was a bot).
+
+`/pingchosen name:Toad Commander` also adds the squad-join command in a code block, for the chosen to copy into
+GW2's chat. The name can be a character or an account name (`Name.1234`):
+
+```
+/sqjoin Toad Commander
+```
 
 A line counts if it has an emote and at least one user mention; an emote with no names is an open role and
 is skipped. Someone mentioned on a line without an emote has no role (they're mentioned for another reason),
@@ -118,6 +128,18 @@ reminders, but ones that come due together ping only once. Reminders are kept in
 the bot drops any that are pending. `/remind` refuses, with an error, "on fill" posts and posts without a
 timestamp (the same case: no fixed start time to count back from), and events that have already started;
 a reminder whose post becomes one of those is dropped.
+
+#### /remindme
+
+`/remindme minutes:30` DMs you 30 minutes before the post's start time, whether or not you're chosen: the
+post's first line, its start time (shown in your own time zone, and how long from now), and a link back to
+the post. Only you see the command's replies, so nothing is posted in the thread.
+
+It follows the post like `/remind` does: a new start time moves it, it's sent once, and it's dropped once the
+event starts, loses its start time, or is deleted. The same `minutes` set again replaces yours; other
+people's `/remindme` and the thread's `/remind` are separate. It refuses the same posts `/remind` does, and
+is lost on restart like it. If your DMs are closed to the bot (Discord's *Direct Messages* privacy setting for
+the server), it pings you with the reminder in the thread instead.
 
 ### Pats
 
@@ -251,7 +273,7 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 | Event threads | `threads.py` (opening a thread on a new event post, adding the people who react) | `test_threads.py` |
 | Signup reactions, `/listsignups` | `signups.py` (signup emotes, reacting, the tally) | `test_signups.py` |
 | `/pingchosen` | `chosen.py` (who the host chose, read from the post) | `test_chosen.py` |
-| `/remind` | `reminders.py` (pending reminders and when they fire) | `test_reminders.py` |
+| `/remind`, `/remindme` | `reminders.py` (pending reminders and when they fire) | `test_reminders.py` |
 | Pats | `pats.py` (answering a pat on the bot's messages) | `test_pats.py` |
 | Slash commands | `commands.py` (registers the commands; each handler replies and calls its feature's module) | with the feature |
 | Client | `bot.py` (builds the features, routes events, retries access) | `test_bot.py` |

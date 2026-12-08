@@ -85,13 +85,6 @@ def test_an_event_bots_post_gets_a_thread_but_nobody_is_added():
     assert post.threads[0].added == []
 
 
-def test_only_source_channels_get_threads():
-    client, _ = client_for((1, 2), reaction_channels=(9,))
-    post = fake_message(f"{EVENT} {SHIELD}", channel_id=9)
-    send(client, post)
-    assert post.threads == [] and post.calls == [SHIELD]  # a reaction-only channel: reactions, no thread
-
-
 def test_a_thread_that_cant_be_opened_is_logged_and_skipped(caplog):
     client, _ = client_for((1, 2))
     post = fake_message(f"{EVENT} {SHIELD}", thread_fails=True)

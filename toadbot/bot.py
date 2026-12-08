@@ -4,7 +4,7 @@ Features live in their own modules, each turned on per channel in config.json; t
 - the event list (events.py, mapping.py): event posts in source channels ("list_in"), listed in list channels;
 - event threads (threads.py) on new event posts ("threads");
 - signup reactions (signups.py) on new event posts ("signup_reactions");
-- reminders (reminders.py) set with /remind;
+- reminders (reminders.py) set with /remind and /remindme;
 - pats (pats.py): a happy noise for a pat emote (:ToadPat:) on the bot's own messages, in any channel but lists;
 - slash commands (commands.py).
 """

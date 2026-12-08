@@ -2,6 +2,9 @@
 
 Signups (reactions) are who wants a role; the host edits the post to say who got it. Used by /pingchosen and
 /remind.
+
+/pingchosen can also give the name to squad-join: GW2's `/sqjoin <character or account name>` chat command, put in a
+code block for the chosen to copy.
 """
 
 from __future__ import annotations
@@ -38,6 +41,15 @@ def chosen_rows(text: str) -> list[tuple[str, list[int]]]:
 def host_id(message: discord.Message) -> int | None:
     """Who to ping as the event's host along with the chosen: the post's author, unless it's a bot (event bots)."""
     return None if message.author.bot else message.author.id
+
+
+def squad_join_text(name: str) -> str:
+    """A code block with '/sqjoin <name>' to copy into GW2's chat.
+
+    Backticks and line breaks are dropped (no GW2 name has them), so the name can't close the block early.
+    """
+    name = " ".join(name.replace("`", "").split())
+    return f"```\n/sqjoin {name}\n```"
 
 
 def chosen_text(rows: Rows, host: int | None = None) -> str:

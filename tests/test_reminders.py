@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace as NS
 
 import discord
-from conftest import HEART, SHIELD, client_for, fake_message
+from conftest import DELETED, HEART, SHIELD, client_for, fake_message, run_command
 
 from toadbot import commands, reminders
 
@@ -25,7 +25,9 @@ class ReminderEnv:
         self.now = START - 3600
         monkeypatch.setattr(reminders, "time", NS(time=lambda: self.now))
         self.post = fake_message(post, mid=5)
-        self.sent, self.said = [], []
+        self.sent, self.said, self.private, self.dms = [], [], [], []
+        self.sent_mentions = []  # the allowed_mentions of each message sent to the thread
+        self.dms_closed = False
 
         async def fetch_message(message_id):
             if self.post is None:
@@ -34,19 +36,30 @@ class ReminderEnv:
 
         async def send_to_thread(text, **kwargs):
             self.sent.append(text)
+            self.sent_mentions.append(kwargs.get("allowed_mentions"))
 
-        async def defer():
+        async def defer(**kwargs):
             pass
 
         async def followup_send(text, **kwargs):
             self.said.append(text)
+            self.private.append(kwargs.get("ephemeral", False))
+
+        async def send_dm(text):
+            if self.dms_closed:
+                raise discord.Forbidden(NS(status=403, reason="Forbidden"), "Cannot send messages to this user")
+            self.dms.append(text)
 
         self.source.fetch_message = fetch_message
         self.thread = NS(id=5, parent_id=1, send=send_to_thread)
-        self.interaction = NS(channel=self.thread, response=NS(defer=defer), followup=NS(send=followup_send))
+        self.user = NS(id=3, send=send_dm)
+        self.interaction = NS(channel=self.thread, response=NS(defer=defer), followup=NS(send=followup_send),
+                              user=self.user)
 
-    async def remind(self, minutes):
-        await commands.remind(self.client, self.interaction, minutes)
+    async def remind(self, minutes, dm=False, user=None):
+        """Run /remind, or /remindme (dm) as `user` (default: user 3)."""
+        self.interaction.user = user or self.user
+        await commands.remind(self.client, self.interaction, minutes, dm=dm)
         await settle()
 
     async def edit(self, content):
@@ -145,42 +158,64 @@ def test_reminder_is_dropped_when_the_event_starts_loses_its_time_or_is_deleted(
     env.run(scenario)
 
 
-def test_remind_errors_without_a_start_time():
-    client, channels = client_for((1, 2))
-    channels[1].id = 1
-    thread = NS(id=5, parent_id=1)
-
-    def run_remind(content):
-        """Run /remind on a post with this content; returns what the bot replied and how many reminders it set."""
-        said = []
-
-        async def fetch_message(message_id):
-            return fake_message(content, mid=5)
-
-        async def defer():
-            pass
-
-        async def followup_send(text, **kwargs):
-            said.append((text, kwargs))
-
-        channels[1].fetch_message = fetch_message
-        interaction = NS(channel=thread, response=NS(defer=defer), followup=NS(send=followup_send))
-
-        async def go():
-            await commands.remind(client, interaction, 30)
-            return len(client.reminders.pending)  # a scheduled reminder is still sleeping; asyncio.run cancels it
-
-        scheduled = asyncio.run(go())
-        (text, kwargs), = said
-        return text, kwargs, scheduled
-
+def test_remind_refuses_a_post_without_a_future_start_time():
+    client, _ = client_for((1, 2))
     for content, expected in [
         ("Raid, no time given", "no fixed start time"),
         ("Raid on fill", "no fixed start time"),
         ("Raid <t:1000000000:F>", "already started"),  # 2001
     ]:
-        text, kwargs, scheduled = run_remind(content)
-        assert expected in text and kwargs == {"ephemeral": True} and scheduled == 0
+        # Exactly these two replies, so no reminder was set (that replies again). The public deferred reply is
+        # deleted first, or Discord would show the error to everyone.
+        deleted, (text, kwargs) = run_command(client, commands.remind, NS(id=5, parent_id=1),
+                                              fake_message(content, mid=5), 30)
+        assert deleted == (DELETED, {}) and expected in text and kwargs == {"ephemeral": True}
 
-    text, kwargs, scheduled = run_remind("Raid <t:4102444800:F>")
-    assert "Reminder set" in text and "ephemeral" not in kwargs and scheduled == 1
+
+def test_remindme_dms_a_link_to_the_post_and_its_start_without_anyone_chosen(monkeypatch):
+    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}")  # now is START - 1h, no one chosen
+
+    async def scenario():
+        await env.remind(30, dm=True)
+        await env.remind(30)  # a /remind on the same post and minutes is a separate reminder
+        assert "DM you at" in env.said[0] and "ping the chosen" in env.said[1]
+        assert env.private == [True, False]  # only the one who ran /remindme sees its reply
+        assert sorted(env.client.reminders.pending[5], key=str) == [(3, 30), 30]
+        # Moved to 10 minutes from now: due, so it's DMed with the new time; the /remind still waits for picks.
+        await env.edit(f"Raid <t:{START - 3000}:F>\n{SHIELD}")
+        assert env.sent == [] and len(env.dms) == 1
+        assert f"<t:{START - 3000}:F>" in env.dms[0] and "https://discord.test/m" in env.dms[0]
+        assert env.dms[0].startswith(f"⏰ Starting <t:{START - 3000}:R>") and "Raid" in env.dms[0]
+        assert list(env.client.reminders.pending[5]) == [30]
+        await env.edit(f"Raid <t:{START - 3000}:F>\n{SHIELD} <@1>")
+        assert len(env.dms) == 1 and len(env.sent) == 1  # DMed once; the /remind pings on its own
+
+    env.run(scenario)
+
+
+def test_remindme_set_again_after_its_dm_sends_again(monkeypatch):
+    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}")
+    env.now = START - 60
+
+    async def scenario():
+        await env.remind(30)  # waits for picks, so the post's reminders (and who got one) are kept
+        await env.remind(30, dm=True)
+        await env.remind(10, dm=True)  # due too, set after the first DM: said it'd DM right away, so it does
+        assert "right away" in env.said[2] and len(env.dms) == 2
+
+    env.run(scenario)
+
+
+def test_remindme_with_closed_dms_pings_them_in_the_thread(monkeypatch):
+    env = ReminderEnv(monkeypatch, f"Raid with <@7> <t:{START}:F>")
+    env.now = START - 60  # already due: sent right away
+    env.dms_closed = True
+
+    async def scenario():
+        await env.remind(30, dm=True)
+        assert "right away" in env.said[0]
+        assert env.dms == [] and len(env.sent) == 1 and env.sent[0].startswith("<@3> I couldn't DM you")
+        assert "<@7>" in env.sent[0] and env.sent_mentions[0].users == [env.user]  # the host isn't pinged
+        assert env.client.reminders.pending == {}
+
+    env.run(scenario)
