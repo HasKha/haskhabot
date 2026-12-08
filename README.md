@@ -15,6 +15,7 @@ below work on those.
 | [`/listsignups`](#listsignups) | In an event's thread: who signed up for each role. |
 | [`/pingchosen`](#pingchosen) | In an event's thread: pings the people the host chose for each role. |
 | [`/remind`](#remind) | In an event's thread: does the same some minutes before the event starts. |
+| [Pats](#pats) | Reacting to one of the bot's messages with `:ToadPat:` (or other emotes you pick) gets a happy toad noise back. |
 
 Setup: [create the bot in Discord](#create-the-bot-in-discord), [configure it](#configuration),
 [run it](#run). Working on the code: [Development](#development).
@@ -118,6 +119,20 @@ the bot drops any that are pending. `/remind` refuses, with an error, "on fill" 
 timestamp (the same case: no fixed start time to count back from), and events that have already started;
 a reminder whose post becomes one of those is dropped.
 
+### Pats
+
+On in every channel: when someone reacts to one of the bot's own messages (a command reply, a reminder, ...)
+with a pat emote, the bot replies to that message with a happy noise, like *happy toad noises* 🐸. Reactions
+on other people's messages, and emotes typed in a message, don't count.
+
+The pat emotes are `"pat_emotes"` in [`config.json`](#configuration), `["ToadPat"]` if it's left out. Each is
+a custom emote's name (`"ToadPat"`, `":ToadPat:"`, any case), an emoji (`"👍"`) or its Discord shortcode
+(`":thumbsup:"`). Any skin tone of an emoji counts. `"pat_emotes": []` turns pats off.
+
+To keep it from flooding a channel, the bot answers at most one pat per channel every 15 seconds. It doesn't
+answer pats in list channels (it would mistake its answer for part of the list), nor pats from bots. It needs
+**Send Messages** (or **Send Messages in Threads**) where the patted message is; without it, it logs a warning.
+
 ## Create the bot in Discord
 
 1. Go to <https://discord.com/developers/applications> → **New Application**.
@@ -151,7 +166,8 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
      "signup_reactions": true, "threads": true},
     {"id": 333333333333333333, "name": "partner-events", "list_in": [444444444444444444]},
     {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true}
-  ]
+  ],
+  "pat_emotes": ["ToadPat", ":thumbsup:"]
 }
 ```
 
@@ -162,6 +178,12 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
 | `list_in` | List channels to list this channel's event posts in ([Event list](#event-list)). |
 | `signup_reactions` | `true` to react to event posts with their emotes ([Signup reactions](#signup-reactions)). |
 | `threads` | `true` to open a thread on each event post ([Event threads](#event-threads)). |
+
+Next to `channels`, optionally:
+
+| Key | |
+|---|---|
+| `pat_emotes` | Emotes that get a happy noise when reacted on the bot's messages ([Pats](#pats)). Default `["ToadPat"]`; `[]` turns it off. |
 
 Every feature is off unless the entry turns it on, and an entry must turn at least one on. Above,
 `scheduling` is listed in two lists and gets reactions and threads; `partner-events` is only listed, in the
@@ -230,6 +252,7 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 | Signup reactions, `/listsignups` | `signups.py` (signup emotes, reacting, the tally) | `test_signups.py` |
 | `/pingchosen` | `chosen.py` (who the host chose, read from the post) | `test_chosen.py` |
 | `/remind` | `reminders.py` (pending reminders and when they fire) | `test_reminders.py` |
+| Pats | `pats.py` (answering a pat on the bot's messages) | `test_pats.py` |
 | Slash commands | `commands.py` (registers the commands; each handler replies and calls its feature's module) | with the feature |
 | Client | `bot.py` (builds the features, routes events, retries access) | `test_bot.py` |
 | Settings | `settings.py` (`config.json` and `.env` loading) | `test_settings.py` |

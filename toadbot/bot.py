@@ -5,6 +5,7 @@ Features live in their own modules, each turned on per channel in config.json; t
 - event threads (threads.py) on new event posts ("threads");
 - signup reactions (signups.py) on new event posts ("signup_reactions");
 - reminders (reminders.py) set with /remind;
+- pats (pats.py): a happy noise for a pat emote (:ToadPat:) on the bot's own messages, in any channel but lists;
 - slash commands (commands.py).
 """
 
@@ -18,6 +19,7 @@ from discord import app_commands
 
 from . import commands
 from .mapping import RETRY_SECONDS, Mapping
+from .pats import Pats
 from .reminders import Reminders
 from .settings import Config, load_config
 from .signups import ReactionChannel
@@ -39,11 +41,12 @@ class ToadBot(discord.Client):
         self.reactions: dict[int, ReactionChannel] = {}  # reaction channel id -> its signup reactions
         self.threads: dict[int, ThreadChannel] = {}  # thread channel id -> its event threads
         self.reminders = Reminders()
+        self.pats = Pats(self, ())  # rebuilt by build()
         self.tree = app_commands.CommandTree(self)
 
     def build(self) -> None:
         """One Mapping per list channel, routing by channel id, and one ThreadChannel and ReactionChannel per
-        channel with threads or signup reactions on."""
+        channel with threads or signup reactions on; pats everywhere but list channels."""
         lists = self.config.lists()
         self.mappings = [Mapping(self, list_id, sources, self.config) for list_id, sources in lists.items()]
         self.by_channel = {}
@@ -52,6 +55,7 @@ class ToadBot(discord.Client):
                 self.by_channel.setdefault(channel_id, []).append(m)
         self.threads = {i: ThreadChannel(self, i) for i in self.config.channels_with("threads")}
         self.reactions = {i: ReactionChannel(self, i) for i in self.config.channels_with("signup_reactions")}
+        self.pats = Pats(self, self.config.pat_emotes, skip_channels=[m.list_id for m in self.mappings])
 
     async def setup_hook(self) -> None:
         # Built here, not in __init__: asyncio.Lock/Event need the running loop on older Pythons.
@@ -128,11 +132,14 @@ class ToadBot(discord.Client):
             await reactions.add_reactions(message, edited=True)  # only emotes the edit added
 
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
-        """Someone reacted: add them to the post's thread, if it's an event post that has one."""
+        """Someone reacted: answer a pat on the bot's message, and add them to the post's thread if it's an event
+        post that has one."""
+        if payload.user_id == self.user.id or (payload.member and payload.member.bot):
+            return  # the bot's own signup reactions, and other bots, join nothing and get no answer
+        await self.pats.on_reaction(payload)
         threads = self.threads.get(payload.channel_id)
-        if threads is None or payload.user_id == self.user.id or (payload.member and payload.member.bot):
-            return  # the bot's own signup reactions, and other bots, join nothing
-        await threads.add_reactor(payload.message_id, discord.Object(payload.user_id))
+        if threads is not None:
+            await threads.add_reactor(payload.message_id, discord.Object(payload.user_id))
 
     async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent) -> None:
         self.forget({payload.message_id}, payload.channel_id)

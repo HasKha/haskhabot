@@ -144,7 +144,8 @@ def test_a_listed_channel_can_have_threads_off():
 # --- adding whoever reacts ---
 
 def react(client, post_id=5, user_id=8, bot=False, channel_id=1):
-    payload = NS(channel_id=channel_id, message_id=post_id, user_id=user_id, member=NS(id=user_id, bot=bot))
+    payload = NS(channel_id=channel_id, message_id=post_id, user_id=user_id, member=NS(id=user_id, bot=bot),
+                 emoji=NS(name="tank"), message_author_id=7)
     asyncio.run(client.on_raw_reaction_add(payload))
 
 
