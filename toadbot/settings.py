@@ -13,7 +13,10 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-CONFIG_KEYS = ("channels",)
+from .pats import emote_keys
+
+CONFIG_KEYS = ("channels", "pat_emotes")
+DEFAULT_PAT_EMOTES = ("ToadPat",)
 FEATURE_KEYS = ("list_in", "signup_reactions", "threads")  # each turns a feature on in the channel
 CHANNEL_KEYS = ("id", "name", *FEATURE_KEYS)
 OLD_KEYS = ("mappings", "reaction_channels")  # the format before "channels"
@@ -62,8 +65,27 @@ def read_channel(where: str, item) -> ChannelConfig:
     return channel
 
 
-def read_config_file(path: Path) -> tuple[ChannelConfig, ...]:
-    """The "channels" entries of the JSON file. Raises ValueError with a readable message if it's missing or invalid."""
+def read_pat_emotes(where: str, items) -> tuple[str, ...]:
+    """The "pat_emotes" list. Raises ValueError with a readable message if it's invalid."""
+    if not isinstance(items, list) or not all(isinstance(e, str) for e in items):
+        raise ValueError(f'{where}: "pat_emotes" must be a list of emotes in quotes, like ["ToadPat", ":thumbsup:"]')
+    bad = [e for e in items if not emote_keys(e)]
+    if bad:
+        raise ValueError(f"{where}: \"pat_emotes\" has {', '.join(map(json.dumps, bad))}, which isn't an emote: give "
+                         "a custom emote's name, an emoji or its :shortcode:")
+    return tuple(items)
+
+
+@dataclass(frozen=True)
+class ConfigFile:
+    """What config.json holds."""
+
+    channels: tuple[ChannelConfig, ...]
+    pat_emotes: tuple[str, ...] = DEFAULT_PAT_EMOTES
+
+
+def read_config_file(path: Path) -> ConfigFile:
+    """The JSON file's settings. Raises ValueError with a readable message if it's missing or invalid."""
     if not path.exists():
         raise ValueError(f"{path.resolve()} not found: copy config.example.json to it, or set CONFIG_FILE")
     try:
@@ -94,7 +116,7 @@ def read_config_file(path: Path) -> tuple[ChannelConfig, ...]:
     if both:
         raise ValueError("A list channel (in some \"list_in\") can't have an entry of its own: "
                          + ", ".join(map(str, both)))
-    return channels
+    return ConfigFile(channels, read_pat_emotes(str(path), raw.get("pat_emotes", list(DEFAULT_PAT_EMOTES))))
 
 
 @dataclass(frozen=True)
@@ -104,6 +126,7 @@ class Config:
     preview_lines: int = 3
     history_limit: int | None = None
     keep_seconds: float = 4 * 3600  # how long an event stays listed after it starts
+    pat_emotes: tuple[str, ...] = DEFAULT_PAT_EMOTES  # reacting with one to a bot message gets a happy noise back
 
     def lists(self) -> dict[int, tuple[int, ...]]:
         """List channel -> the source channels it collects, in the order they appear in the config."""
@@ -124,14 +147,15 @@ def load_config() -> Config:
     if not os.getenv("DISCORD_TOKEN"):
         sys.exit("Missing required setting DISCORD_TOKEN (set it in the environment or in .env)")
     try:
-        channels = read_config_file(Path(os.getenv("CONFIG_FILE") or "config.json"))
+        file = read_config_file(Path(os.getenv("CONFIG_FILE") or "config.json"))
     except ValueError as e:
         sys.exit(str(e))
     history = os.getenv("HISTORY_LIMIT", "").strip()
     return Config(
         token=os.environ["DISCORD_TOKEN"],
-        channels=channels,
+        channels=file.channels,
         preview_lines=int(os.getenv("PREVIEW_LINES", "3")),
         history_limit=int(history) if history else None,
         keep_seconds=float(os.getenv("KEEP_AFTER_START_HOURS", "4")) * 3600,
+        pat_emotes=file.pat_emotes,
     )
