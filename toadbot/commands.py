@@ -73,13 +73,26 @@ async def fetch_event_post(bot: ToadBot, interaction: discord.Interaction, *, re
         message = await source.fetch_message(thread.id)
     except discord.HTTPException:
         log.exception("[%s] Couldn't read the event post for %s", source.id, thread.id)
-        await interaction.followup.send("Couldn't read that post.", ephemeral=True)
+        await refuse(interaction, "Couldn't read that post.")
         return None
     # A thread on a chat message, in a channel whose posts aren't listed.
     if require_event and extract_entry(message, 1) is None:
-        await interaction.followup.send(NOT_AN_EVENT_THREAD, ephemeral=True)
+        await refuse(interaction, NOT_AN_EVENT_THREAD)
         return None
     return source, message
+
+
+async def refuse(interaction: discord.Interaction, text: str) -> None:
+    """Reply to a deferred command with an error only the person who ran it sees.
+
+    The first follow-up after defer() fills in the deferred "thinking..." message and keeps its visibility,
+    ignoring ephemeral=True: deleting that message first makes the error a new message, which honours it.
+    """
+    try:
+        await interaction.delete_original_response()
+    except discord.HTTPException:
+        pass  # the error still goes out, just visible to everyone
+    await interaction.followup.send(text, ephemeral=True)
 
 
 async def list_signups(bot: ToadBot, interaction: discord.Interaction) -> None:
@@ -91,7 +104,7 @@ async def list_signups(bot: ToadBot, interaction: discord.Interaction) -> None:
         rows = await signup_rows(message, bot.user.id)
     except discord.HTTPException:
         log.exception("[%s] Couldn't read signups for %s", source.id, message.id)
-        await interaction.followup.send("Couldn't read that post's reactions.", ephemeral=True)
+        await refuse(interaction, "Couldn't read that post's reactions.")
         return
     if not rows:
         await interaction.followup.send("No signup reactions on this post.")
@@ -107,8 +120,7 @@ async def ping_chosen(bot: ToadBot, interaction: discord.Interaction) -> None:
     _, message = found
     rows = chosen_rows(message_text(message))
     if not rows:
-        await interaction.followup.send("No one is chosen on this post yet: put @names beside the emotes.",
-                                        ephemeral=True)
+        await refuse(interaction, "No one is chosen on this post yet: put @names beside the emotes.")
         return
     await interaction.followup.send(chosen_text(rows, host_id(message)),
                                     allowed_mentions=discord.AllowedMentions(users=True))
@@ -123,7 +135,7 @@ async def remind(bot: ToadBot, interaction: discord.Interaction, minutes: int, d
     entry = extract_entry(message, 1)  # the time as it is now, after edits
     error = reminders.refusal(entry)
     if error:
-        await interaction.followup.send(error, ephemeral=True)
+        await refuse(interaction, error)
         return
     replaced = bot.reminders.set(interaction.channel, source, minutes, interaction.user if dm else None)
     await interaction.followup.send(reminders.confirmation(entry, minutes, replaced, dm), ephemeral=dm)

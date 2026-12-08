@@ -7,7 +7,8 @@ from types import SimpleNamespace as NS
 import discord
 import pytest
 from conftest import (
-    CUSTOM, EVENT, HEART, SHIELD, VISIBLE, FakeChannel, client_for, edit, fake_message, lists, reaction, run_command,
+    CUSTOM, DELETED, EVENT, HEART, SHIELD, VISIBLE, FakeChannel, client_for, edit, fake_message,
+    lists, reaction, run_command,
     send,
 )
 
@@ -342,5 +343,6 @@ def test_listsignups_in_a_reaction_only_channel():
 def test_listsignups_elsewhere_is_refused():
     client, _ = client_for((1, 2), reaction_channels=())
     post = fake_message("chat", mid=5)
-    assert run_listsignups(client, NS(id=5, parent_id=1), post) == [commands.NOT_AN_EVENT_THREAD]  # not an event
+    # Not an event: found once the post is read, after the public defer, which is deleted so the refusal is private.
+    assert run_listsignups(client, NS(id=5, parent_id=1), post) == [DELETED, commands.NOT_AN_EVENT_THREAD]
     assert run_listsignups(client, NS(id=5, parent_id=8), post) == [commands.NOT_AN_EVENT_THREAD]  # unknown channel

@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace as NS
 
-from conftest import CUSTOM, EVENT, HEART, SHIELD, client_for, fake_message, run_command
+from conftest import CUSTOM, DELETED, EVENT, HEART, SHIELD, client_for, fake_message, run_command
 
 from toadbot import commands
 from toadbot.chosen import chosen_rows, chosen_text, host_id
@@ -43,8 +43,9 @@ def test_pingchosen_pings_the_chosen_and_the_host():
 
 
 def test_pingchosen_with_no_one_chosen_says_so_privately():
-    (text, kwargs), = run_pingchosen(fake_message(f"{EVENT}\n{SHIELD}\n{HEART}", mid=5))
-    assert "No one is chosen" in text and kwargs == {"ephemeral": True}
+    deleted, (text, kwargs) = run_pingchosen(fake_message(f"{EVENT}\n{SHIELD}\n{HEART}", mid=5))
+    # The deferred reply is public: it's deleted first, or Discord would show the error to everyone.
+    assert deleted == (DELETED, {}) and "No one is chosen" in text and kwargs == {"ephemeral": True}
 
 
 def test_pingchosen_outside_an_event_thread_is_refused():

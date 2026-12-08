@@ -47,8 +47,11 @@ def reminder_text(timestamp: int, rows: Rows, host: int | None = None) -> str:
 
 
 def dm_text(entry: Entry, post_url: str) -> str:
-    """A /remindme DM: the event, its start in the reader's own time zone and from now, and a link to the post."""
-    return f"⏰ **{entry.preview}** starts <t:{entry.timestamp}:F> (<t:{entry.timestamp}:R>).\n{post_url}"
+    """A /remindme DM: its start from now and in the reader's own time zone, the event, and a link to the post.
+
+    The post's first line goes in as is, not bolded: it often has markdown of its own, which wrapping would break.
+    """
+    return f"⏰ Starting <t:{entry.timestamp}:R> (<t:{entry.timestamp}:F>): {entry.preview}\n{post_url}"
 
 
 class Reminders:
@@ -61,6 +64,9 @@ class Reminders:
         self.edits: dict[int, asyncio.Event] = {}  # post id -> set on its next edit, to wake its reminders
         # Post id -> who was reminded (None: the thread, else a user id) -> when, so reminders due together send once.
         self.pinged: dict[int, dict[int | None, float]] = {}
+        # Post id -> the fetch of it in flight, shared by its reminders woken by the same edit: one request per
+        # edit, not one per reminder.
+        self.reads: dict[int, asyncio.Task] = {}
 
     def set(self, thread: discord.Thread, source: discord.abc.Messageable, minutes: int,
             user: discord.abc.User | None = None) -> bool:
@@ -72,6 +78,9 @@ class Reminders:
         # ponytail: in-memory only, so a restart drops pending reminders; persist if that bites.
         key = minutes if user is None else (user.id, minutes)
         posts = self.pending.setdefault(thread.id, {})
+        # A new reminder sends even if an earlier one already reminded them: that one is done, and this one was
+        # asked for since (otherwise it would say it's set, then stay silent).
+        self.pinged.get(thread.id, {}).pop(None if user is None else user.id, None)
         replaced = posts.pop(key, None)
         if replaced is not None:
             replaced.cancel()
@@ -82,6 +91,7 @@ class Reminders:
 
     def post_edited(self, post_id: int) -> None:
         """Wake the post's pending reminders so they read it again."""
+        self.reads.pop(post_id, None)  # a read begun before the edit may return the old post: don't share it
         edited = self.edits.pop(post_id, None)
         if edited is not None:
             edited.set()
@@ -100,6 +110,7 @@ class Reminders:
             self.pending.pop(post_id, None)
             self.edits.pop(post_id, None)
             self.pinged.pop(post_id, None)
+            self.reads.pop(post_id, None)
         if not task.cancelled() and task.exception() is not None:
             log.error("Reminder for %s failed", post_id, exc_info=task.exception())
 
@@ -117,7 +128,7 @@ class Reminders:
         try:
             while True:
                 edited = self.edits.setdefault(post_id, asyncio.Event())  # before reading: no edit slips past
-                message = await source.fetch_message(post_id)
+                message = await self.read(source, post_id)
                 entry = extract_entry(message, 1)
                 now = time.time()
                 if entry is None or entry.on_fill or entry.timestamp <= now:
@@ -154,6 +165,14 @@ class Reminders:
         except discord.HTTPException:
             log.exception("[%s] Couldn't send the reminder for %s", source.id, post_id)
 
+    async def read(self, source: discord.abc.Messageable, post_id: int) -> discord.Message:
+        """Fetch the post, joining a fetch of it already in flight."""
+        read = self.reads.get(post_id)
+        if read is None:
+            read = self.reads[post_id] = asyncio.create_task(source.fetch_message(post_id))
+            read.add_done_callback(lambda t: self.reads.pop(post_id) if self.reads.get(post_id) is t else None)
+        return await asyncio.shield(read)  # shielded: a reminder cancelled while waiting mustn't cancel the others'
+
     async def send_dm(self, thread: discord.Thread, source: discord.abc.Messageable, user: discord.abc.User,
                       text: str) -> None:
         """DM `text` to `user`; if their DMs are closed to the bot, ping them with it in the thread instead."""
@@ -163,4 +182,4 @@ class Reminders:
             log.info("[%s] Couldn't DM %s their reminder for %s: pinging them in the thread", source.id, user.id,
                      thread.id)
             await thread.send(f"<@{user.id}> I couldn't DM you this reminder (your DMs are closed to me):\n{text}",
-                              allowed_mentions=discord.AllowedMentions(users=True))
+                              allowed_mentions=discord.AllowedMentions(users=[user]))  # not names in the post's line

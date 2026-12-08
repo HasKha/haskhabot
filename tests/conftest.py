@@ -25,6 +25,7 @@ CONFIG = Config(token="x", channels=(), keep_seconds=0)
 VISIBLE = dict(view_channel=True, read_message_history=True)
 THREADS = dict(create_public_threads=True, send_messages_in_threads=True)
 HTTP_ERROR = NS(status=400, reason="Bad Request")
+DELETED = "<the deferred reply, deleted>"  # what run_command records when a command deletes its deferred reply
 
 
 class FakeChannel(discord.abc.GuildChannel, discord.abc.Messageable):
@@ -137,7 +138,8 @@ def reaction(mark, user_ids, me=True):
 def run_command(client, command, thread, post, *args):
     """Run a slash command handler from toadbot.commands in `thread`, whose starter post is `post`.
 
-    Returns what the bot replied, as (text or embed description, kwargs) pairs.
+    Returns what the bot replied, as (text or embed description, kwargs) pairs; (DELETED, {}) where it deleted
+    its deferred reply.
     """
     replies = []
 
@@ -150,9 +152,13 @@ def run_command(client, command, thread, post, *args):
     async def fetch_message(message_id):
         return post
 
+    async def delete_original_response():
+        replies.append((DELETED, {}))
+
     client._connection.user = NS(id=99)
     if (source := client.get_channel(thread.parent_id)) is not None:
         source.fetch_message = fetch_message
-    interaction = NS(channel=thread, response=NS(send_message=reply, defer=defer), followup=NS(send=reply))
+    interaction = NS(channel=thread, response=NS(send_message=reply, defer=defer), followup=NS(send=reply),
+                     delete_original_response=delete_original_response)
     asyncio.run(command(client, interaction, *args))
     return replies
