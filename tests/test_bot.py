@@ -146,7 +146,7 @@ def test_a_failing_command_sync_does_not_stop_startup():
 
 
 def test_no_async_comprehension_inside_another_comprehension():
-    """A SyntaxError before Python 3.11, which would stop the whole bot starting; the README promises 3.10+."""
+    """A SyntaxError before Python 3.11, which would stop the whole bot starting; the README promises 3.9+."""
     comps = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
     sources = list(Path(__file__).resolve().parent.parent.glob("toadbot/*.py"))
     assert sources  # the check below would pass vacuously on an empty list

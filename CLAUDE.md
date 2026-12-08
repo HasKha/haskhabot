@@ -28,7 +28,7 @@ adding a feature are in [README.md](README.md) (Features, Development).
 - **One feature, one module.** `bot.py` only builds features and routes Discord events to them; slash
   commands live in `commands.py` and stay thin. Tests are `tests/test_<feature>.py`, sharing fakes from
   `tests/conftest.py` (no real Discord connection in tests).
-- **Python 3.10+** (the README promises it): `from __future__ import annotations` in every module, no
+- **Python 3.9+** (the README promises it): `from __future__ import annotations` in every module, no
   `match`, no async comprehension inside another comprehension (a test checks this).
 - **No database.** State is in memory and rebuilt by rescanning channels on startup; reminders are lost
   on restart. Say so in the README when a feature has state that doesn't survive a restart.

@@ -70,19 +70,14 @@ def format_signups(rows: Sequence[tuple[str, Sequence[int]]], limit: int = EMBED
     return "\n".join(signup_line(mark, user_ids, budget) for mark, user_ids in rows)
 
 
-async def signup_users(message: discord.Message, bot_id: int) -> list[tuple[str, list[discord.abc.User]]]:
-    """(emote, users) for each reaction the bot placed on the post, without the bot itself."""
+async def signup_rows(message: discord.Message, bot_id: int) -> list[tuple[str, list[int]]]:
+    """(emote, user ids) for each reaction the bot placed on the post, without the bot itself."""
     rows = []
     for r in message.reactions:
         if r.me:  # the bot's own emotes only: a stray thumbs-up isn't a signup
             # A loop, not a nested comprehension: async-inside-comprehension is a SyntaxError before Python 3.11.
-            rows.append((str(r.emoji), [u async for u in r.users() if u.id != bot_id]))
+            rows.append((str(r.emoji), [u.id async for u in r.users() if u.id != bot_id]))
     return rows
-
-
-async def signup_rows(message: discord.Message, bot_id: int) -> list[tuple[str, list[int]]]:
-    """(emote, user ids) for each reaction the bot placed on the post, without the bot itself."""
-    return [(mark, [u.id for u in users]) for mark, users in await signup_users(message, bot_id)]
 
 
 class ReactionChannel:

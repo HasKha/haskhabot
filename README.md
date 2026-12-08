@@ -15,7 +15,6 @@ below work on those.
 | [`/listsignups`](#listsignups) | In an event's thread: who signed up for each role. |
 | [`/pingchosen`](#pingchosen) | In an event's thread: pings the people the host chose for each role. |
 | [`/remind`](#remind) | In an event's thread: does the same some minutes before the event starts. |
-| [Chat](#chat) | Answers when someone mentions the bot, using Claude, with the recent conversation and, in an event's thread, the event's signups. |
 
 Setup: [create the bot in Discord](#create-the-bot-in-discord), [configure it](#configuration),
 [run it](#run). Working on the code: [Development](#development).
@@ -119,40 +118,6 @@ the bot drops any that are pending. `/remind` refuses, with an error, "on fill" 
 timestamp (the same case: no fixed start time to count back from), and events that have already started;
 a reminder whose post becomes one of those is dropped.
 
-### Chat
-
-Turned on with `"chat"`, in any channel, listed or not. Mention the bot (or reply to one of its messages)
-in that channel, or in a thread started in it, and it answers as a reply, using Claude. It needs an
-`ANTHROPIC_API_KEY` ([Configuration](#configuration)).
-
-With each question it sends the recent conversation, read back from the question until about
-`CHAT_CONTEXT_TOKENS` worth of text (6000 tokens, about 24,000 characters) or a pause of
-`CHAT_GAP_MINUTES` (60) between two messages, which it takes as the start of the conversation. In a thread
-there's no pause rule: the whole thread is one topic. The messages the question replies to are always sent,
-up to 5 back, even from before the pause. Long messages are cut to 500 characters, and images aren't sent.
-
-In the thread of an event post it also sends the post, who signed up for each role and who the host chose,
-so it can answer "when does this start?" or "who's tanking?".
-
-- It keeps nothing between questions: each one is read fresh from Discord, so a restart loses nothing but
-  the limits below.
-- Its answers ping no one, the asker included.
-- One question at a time per channel; each person can ask once every 10 seconds (sooner gets a ⏳
-  reaction and no answer), and the bot answers at most `CHAT_DAILY_LIMIT` (200) questions a day, across all
-  channels. The day's count is kept in memory only: a restart resets it.
-- An answer longer than one Discord message continues in up to 3 messages.
-- Put a persona or house rules in a text file and point `CHAT_PROMPT_FILE` at it; it's added to the bot's
-  instructions. It can make the bot crude, blunt or rude, but Claude's own safety checks can't be turned off:
-  a question it declines gets "I'm not answering that one."
-- If the API can't be reached or refuses the key, the bot replies "Couldn't answer right now", logs why,
-  and everything else keeps working.
-
-**Privacy:** asking the bot something sends that channel's recent messages, with people's display names, to
-Anthropic's API. Tell the server before turning chat on.
-
-The default model is Claude Haiku 5.5, Anthropic's cheapest: about $0.001 per answer with the default
-context. `CHAT_MODEL` picks another (e.g. `claude-sonnet-5-5`, about 20 times the price).
-
 ## Create the bot in Discord
 
 1. Go to <https://discord.com/developers/applications> → **New Application**.
@@ -185,8 +150,7 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
     {"id": 111111111111111111, "name": "scheduling", "list_in": [222222222222222222, 444444444444444444],
      "signup_reactions": true, "threads": true},
     {"id": 333333333333333333, "name": "partner-events", "list_in": [444444444444444444]},
-    {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true},
-    {"id": 666666666666666666, "name": "general", "chat": true}
+    {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true}
   ]
 }
 ```
@@ -198,12 +162,10 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
 | `list_in` | List channels to list this channel's event posts in ([Event list](#event-list)). |
 | `signup_reactions` | `true` to react to event posts with their emotes ([Signup reactions](#signup-reactions)). |
 | `threads` | `true` to open a thread on each event post ([Event threads](#event-threads)). |
-| `chat` | `true` to answer mentions with Claude, in the channel and its threads ([Chat](#chat)). |
 
 Every feature is off unless the entry turns it on, and an entry must turn at least one on. Above,
 `scheduling` is listed in two lists and gets reactions and threads; `partner-events` is only listed, in the
-second list, which combines both channels; `fills` isn't listed anywhere but gets reactions and threads;
-`general` only gets chat.
+second list, which combines both channels; `fills` isn't listed anywhere but gets reactions and threads.
 
 List channels don't get an entry of their own (the bot would act on its own list posts), and each channel
 has one entry. IDs are plain numbers (no quotes). Unknown keys are rejected, so a misspelled setting
@@ -225,16 +187,10 @@ are looked up in the working directory: run the bot from the folder that holds t
 | `PREVIEW_LINES` | Lines of each post shown in the list (default 3) |
 | `HISTORY_LIMIT` | Messages to scan on startup (default: whole channel) |
 | `KEEP_AFTER_START_HOURS` | How long an event stays listed after it starts (default 4) |
-| `ANTHROPIC_API_KEY` | Claude API key, from the [Claude Console](https://platform.claude.com) → API keys. Required when a channel has `"chat"` on |
-| `CHAT_MODEL` | Claude model for [Chat](#chat) (default `claude-haiku-5-5`) |
-| `CHAT_CONTEXT_TOKENS` | Roughly how much conversation is sent with each question (default 6000) |
-| `CHAT_GAP_MINUTES` | A pause this long starts a new conversation (default 60) |
-| `CHAT_DAILY_LIMIT` | Answers per day, across all channels; 0 for no limit (default 200) |
-| `CHAT_PROMPT_FILE` | A text file of extra instructions for the bot, e.g. a persona (default: none) |
 
 ## Run
 
-With Python 3.10+:
+With Python 3.9+:
 
 ```bash
 python -m venv .venv
@@ -251,8 +207,7 @@ docker run -d --name toadbot --env-file .env -v ./config.json:/app/config.json:r
 
 Create `config.json` before starting: if it's missing, Docker mounts an empty directory in its
 place and the bot exits with "Can't read /app/config.json". With Compose, the same mount is
-`volumes: ["./config.json:/app/config.json:ro"]`. A `CHAT_PROMPT_FILE` is mounted the same way, e.g.
-`-v ./chat-prompt.txt:/app/chat-prompt.txt:ro` with `CHAT_PROMPT_FILE=chat-prompt.txt`.
+`volumes: ["./config.json:/app/config.json:ro"]`.
 
 ## Development
 
@@ -275,7 +230,6 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 | Signup reactions, `/listsignups` | `signups.py` (signup emotes, reacting, the tally) | `test_signups.py` |
 | `/pingchosen` | `chosen.py` (who the host chose, read from the post) | `test_chosen.py` |
 | `/remind` | `reminders.py` (pending reminders and when they fire) | `test_reminders.py` |
-| Chat | `chat.py` (when to answer, the context sent to Claude, limits, sending the answer) | `test_chat.py` |
 | Slash commands | `commands.py` (registers the commands; each handler replies and calls its feature's module) | with the feature |
 | Client | `bot.py` (builds the features, routes events, retries access) | `test_bot.py` |
 | Settings | `settings.py` (`config.json` and `.env` loading) | `test_settings.py` |
