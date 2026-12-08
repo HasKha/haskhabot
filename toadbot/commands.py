@@ -1,7 +1,7 @@
 """Slash commands. Each runs in the thread started from an event post and works on that post.
 
 - /listsignups: who reacted with each signup emote (signups.py).
-- /pingchosen: ping the people the host chose for each role (chosen.py).
+- /pingchosen: ping the people the host chose for each role, with an optional /sqjoin line to copy (chosen.py).
 - /remind: the same, some minutes before the event starts (reminders.py).
 - /remindme: a DM to whoever runs it, some minutes before the event starts (reminders.py).
 
@@ -11,13 +11,13 @@ A command here only reads the interaction and replies; the feature's own module 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 import discord
 from discord import app_commands
 
 from . import reminders
-from .chosen import chosen_rows, chosen_text, host_id
+from .chosen import chosen_rows, chosen_text, host_id, squad_join_text
 from .events import extract_entry, message_text
 from .signups import format_signups, signup_rows
 
@@ -38,9 +38,12 @@ def register(bot: ToadBot) -> None:
         await list_signups(bot, interaction)
 
     @bot.tree.command(name="pingchosen", description="Ping the people chosen for each role on this event's post")
+    @app_commands.describe(name="Character or account name to squad-join: adds a /sqjoin line to copy")
     @app_commands.guild_only()
-    async def pingchosen(interaction: discord.Interaction) -> None:
-        await ping_chosen(bot, interaction)
+    # Optional, not `str | None`: discord.py evaluates these annotations, and `|` needs Python 3.10.
+    async def pingchosen(interaction: discord.Interaction,
+                         name: Optional[app_commands.Range[str, 1, 64]] = None) -> None:
+        await ping_chosen(bot, interaction, name)
 
     @bot.tree.command(name="remind", description="Ping this event's chosen people some minutes before it starts")
     @app_commands.describe(minutes="How many minutes before the start time")
@@ -113,7 +116,7 @@ async def list_signups(bot: ToadBot, interaction: discord.Interaction) -> None:
     await interaction.followup.send(embed=embed)
 
 
-async def ping_chosen(bot: ToadBot, interaction: discord.Interaction) -> None:
+async def ping_chosen(bot: ToadBot, interaction: discord.Interaction, name: str | None = None) -> None:
     found = await fetch_event_post(bot, interaction)
     if found is None:
         return
@@ -122,8 +125,10 @@ async def ping_chosen(bot: ToadBot, interaction: discord.Interaction) -> None:
     if not rows:
         await refuse(interaction, "No one is chosen on this post yet: put @names beside the emotes.")
         return
-    await interaction.followup.send(chosen_text(rows, host_id(message)),
-                                    allowed_mentions=discord.AllowedMentions(users=True))
+    text = chosen_text(rows, host_id(message))
+    if name:
+        text += "\n" + squad_join_text(name)
+    await interaction.followup.send(text, allowed_mentions=discord.AllowedMentions(users=True))
 
 
 async def remind(bot: ToadBot, interaction: discord.Interaction, minutes: int, dm: bool = False) -> None:

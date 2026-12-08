@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 from conftest import CUSTOM, DELETED, EVENT, HEART, SHIELD, client_for, fake_message, run_command
 
 from toadbot import commands
-from toadbot.chosen import chosen_rows, chosen_text, host_id
+from toadbot.chosen import chosen_rows, chosen_text, host_id, squad_join_text
 from toadbot.reminders import reminder_text
 
 
@@ -30,10 +30,17 @@ def test_the_host_is_the_posts_author_unless_a_bot_posted_it():
 
 # --- /pingchosen ---
 
-def run_pingchosen(post, parent_id=1):
+def run_pingchosen(post, parent_id=1, name=None):
     """Run /pingchosen in the thread of `post`, in source channel 1 unless `parent_id` says otherwise."""
     client, _ = client_for((1, 2))
-    return run_command(client, commands.ping_chosen, NS(id=5, parent_id=parent_id), post)
+    return run_command(client, commands.ping_chosen, NS(id=5, parent_id=parent_id), post, name)
+
+
+def test_pingchosen_with_a_name_adds_a_sqjoin_line_to_copy():
+    (text, _), = run_pingchosen(fake_message(f"{EVENT}\n{SHIELD} <@1>", mid=5), name="Toad Commander")
+    assert text == f"{SHIELD} <@1>\nHost: <@7>\n```\n/sqjoin Toad Commander\n```"
+    # A name can't break out of the block.
+    assert squad_join_text("Bad```Name\nx.1234") =="```\n/sqjoin BadName x.1234\n```"
 
 
 def test_pingchosen_pings_the_chosen_and_the_host():

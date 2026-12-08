@@ -102,6 +102,13 @@ into the post: edit it so the line for a role has the emote followed by @mention
 `/pingchosen` replies with those lines and pings everyone on them, plus the host (whoever made the post,
 unless it was a bot).
 
+`/pingchosen name:Toad Commander` also adds the squad-join command in a code block, for the chosen to copy into
+GW2's chat. The name can be a character or an account name (`Name.1234`):
+
+```
+/sqjoin Toad Commander
+```
+
 A line counts if it has an emote and at least one user mention; an emote with no names is an open role and
 is skipped. Someone mentioned on a line without an emote has no role (they're mentioned for another reason),
 so they aren't pinged as chosen. Names must be real mentions (not plain text or role mentions).
