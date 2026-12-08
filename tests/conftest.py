@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toadbot.bot import ToadBot  # noqa: E402 (needs the path above)
 from toadbot.settings import ChannelConfig, Config  # noqa: E402
 
-SHIELD = "\U0001f6e1️"
+SHIELD = "\U0001f6e1\ufe0f"
 HEART = "\U0001f49a"
 CUSTOM = "<:tank:111>"
 EVENT = "Raid <t:1790000000:F>"
@@ -82,18 +82,19 @@ def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1
     )
 
 
-def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None, thread_channels=None):
+def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None, thread_channels=None,
+               pat_emotes=("ToadPat",)):
     """A built ToadBot for (source, list) pairs, configured as in config.json.
 
     Signup reactions and threads are on in `reaction_channels` and `thread_channels`, or in every source when
-    those are None. Every channel grants Add Reactions and the thread permissions, or doesn't. Returns the
-    client and its channels dict, which tests can change to simulate permission changes; the client's own
-    user id is 99.
+    those are None; `pat_emotes` is config.json's top-level key. Every channel grants Add Reactions and the
+    thread permissions, or doesn't. Returns the client and its channels dict, which tests can change to simulate
+    permission changes; the client's own user id is 99.
     """
     sources = tuple(dict.fromkeys(s for s, _ in pairs))
     react_in = sources if reaction_channels is None else reaction_channels
     thread_in = sources if thread_channels is None else thread_channels
-    config = Config(token="x", keep_seconds=0, channels=tuple(
+    config = Config(token="x", keep_seconds=0, pat_emotes=tuple(pat_emotes), channels=tuple(
         ChannelConfig(c, list_in=tuple(l for s, l in pairs if s == c), signup_reactions=c in react_in,
                       threads=c in thread_in)
         for c in dict.fromkeys((*sources, *react_in, *thread_in))

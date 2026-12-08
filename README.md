@@ -1,6 +1,6 @@
 # toadbot
 
-A Discord bot for organizing events posted in a channel. Each feature is turned on per channel in
+A Discord bot for organizing events posted in a channel. Most features are turned on per channel in
 [`config.json`](#configuration). It has no database: on startup it rescans its channels, then follows new,
 edited and deleted posts.
 
@@ -201,19 +201,19 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
 | `signup_reactions` | `true` to react to event posts with their emotes ([Signup reactions](#signup-reactions)). |
 | `threads` | `true` to open a thread on each event post ([Event threads](#event-threads)). |
 
-Next to `channels`, optionally:
-
-| Key | |
-|---|---|
-| `pat_emotes` | Emotes that get a happy noise when reacted on the bot's messages ([Pats](#pats)). Default `["ToadPat"]`; `[]` turns it off. |
-
-Every feature is off unless the entry turns it on, and an entry must turn at least one on. Above,
+Every channel feature is off unless the entry turns it on, and an entry must turn at least one on. Above,
 `scheduling` is listed in two lists and gets reactions and threads; `partner-events` is only listed, in the
 second list, which combines both channels; `fills` isn't listed anywhere but gets reactions and threads.
 
 List channels don't get an entry of their own (the bot would act on its own list posts), and each channel
 has one entry. IDs are plain numbers (no quotes). Unknown keys are rejected, so a misspelled setting
 stops the bot with an error instead of being ignored. After editing `config.json`, restart the bot.
+
+Next to `channels`, settings for the whole bot, all optional:
+
+| Key | |
+|---|---|
+| `pat_emotes` | Emotes that get a happy noise when reacted on the bot's messages ([Pats](#pats)). Default `["ToadPat"]`; `[]` turns it off. |
 
 Upgrading from the old format with `"mappings"` and `"reaction_channels"`: the bot refuses it with an error.
 Give each source channel an entry whose `list_in` holds the lists its pairs pointed to, with
@@ -290,7 +290,9 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 3. A feature that's turned on per channel gets a key in `config.json` channel entries: add it to
    `ChannelConfig` and `FEATURE_KEYS` in `settings.py` (validated in `read_channel`), build the feature in
    `ToadBot.build` from `config.channels_with(...)`, and add it to `config.example.json` and the
-   [Configuration](#configuration) table. A new permission goes in the
-   invite URL's `permissions` number and the list after it.
+   [Configuration](#configuration) table. A setting for the whole bot instead goes at the top level of
+   `config.json`, next to `channels`: add it to `CONFIG_KEYS`, read and validate it in `read_config_file` into
+   `ConfigFile`, pass it on to `Config` in `load_config`, and add it to `config.example.json` and the second
+   table there. A new permission goes in the invite URL's `permissions` number and the list after it.
 4. Add `tests/test_<feature>.py`, and a section under [Features](#features) plus a row in the tables at
    the top and in [Code layout](#code-layout).

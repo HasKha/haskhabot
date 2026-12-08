@@ -20,7 +20,7 @@ log = logging.getLogger("toadbot")
 CUSTOM_EMOTE_RE = re.compile(r"<a?:\w+:(\d+)>")
 MAX_REACTIONS = 20  # Discord's limit of distinct reactions on one message
 REACTION_MEMORY = 1000  # source posts whose emotes are remembered, to react only to emotes an edit adds
-VARIATION_SELECTOR = "️"
+VARIATION_SELECTOR = "\ufe0f"
 TAIL_RESERVE = 20  # room kept in a signup line for " …and N more"
 REACTION_PERMISSIONS = ("add_reactions",)  # optional, in each reaction channel: only signup reactions need it
 

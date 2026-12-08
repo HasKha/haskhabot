@@ -30,7 +30,7 @@ TOAD = "\U0001f438"
 COOLDOWN_SECONDS = 15  # per channel: a pile of pats, or someone patting over and over, gets one reply
 CUSTOM_EMOTE_RE = re.compile(r"<a?:(\w+):\d+>|:?(\w+):?")  # <:ToadPat:123>, :ToadPat: or ToadPat
 # Skin tones and the emoji-style selector: a 👍🏽 or a ❤ without it is still the configured 👍 or ❤️.
-EMOJI_VARIANTS_RE = re.compile("[\U0001f3fb-\U0001f3ff️]")
+EMOJI_VARIANTS_RE = re.compile("[\U0001f3fb-\U0001f3ff\ufe0f]")
 
 
 def emote_keys(text: str) -> set[str]:

@@ -1,6 +1,6 @@
 """The Discord client: builds each feature from the config and routes Discord events to them.
 
-Features live in their own modules, each turned on per channel in config.json; this file only wires them together:
+Features live in their own modules, most turned on per channel in config.json; this file only wires them together:
 - the event list (events.py, mapping.py): event posts in source channels ("list_in"), listed in list channels;
 - event threads (threads.py) on new event posts ("threads");
 - signup reactions (signups.py) on new event posts ("signup_reactions");

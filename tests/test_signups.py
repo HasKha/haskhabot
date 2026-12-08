@@ -40,7 +40,7 @@ def test_find_emotes_compound_unicode():
     family = "\U0001f468‍\U0001f469‍\U0001f467"
     flag = "\U0001f1ef\U0001f1f5"
     thumbs = "\U0001f44d\U0001f3fd"
-    keycap = "1️⃣"
+    keycap = "1\ufe0f\u20e3"
     assert find_emotes(f"{family} {flag} {thumbs} {keycap}") == [family, flag, thumbs, keycap]
 
 

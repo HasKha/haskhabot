@@ -9,9 +9,7 @@ import pytest
 from conftest import HTTP_ERROR, client_for
 
 from toadbot import pats
-from toadbot.bot import ToadBot
 from toadbot.pats import NOISES, TOAD, Pats
-from toadbot.settings import Config
 
 
 class Replies:
@@ -68,7 +66,7 @@ def test_the_emote_name_is_matched_whatever_the_case(clock):
     assert len(replies.sent) == 1
 
 
-THUMBS_UP, HEART = "👍", "❤️"
+THUMBS_UP, HEART = "\U0001f44d", "\u2764\ufe0f"
 
 
 @pytest.mark.parametrize("configured, reacted", [
@@ -94,10 +92,7 @@ def test_other_emotes_dont_match(configured, reacted):
 
 
 def test_every_listed_emote_is_a_pat(clock):
-    client, _ = client_for((1, 2), threads=False, thread_channels=())
-    client.config = Config(token="x", channels=client.config.channels, pat_emotes=("ToadPat", ":thumbsup:"))
-    client.build()
-    client.get_partial_messageable = replies = Replies()
+    client, replies = bot_client(pat_emotes=("ToadPat", ":thumbsup:"))
     pat(client, emote=THUMBS_UP, channel_id=3)
     pat(client, emote="ToadPat", channel_id=4)
     assert [c for c, _, _ in replies.sent] == [3, 4]
@@ -134,10 +129,7 @@ def test_pats_are_answered_in_threads_and_unconfigured_channels(clock):
 
 
 def test_an_empty_pat_emotes_list_turns_it_off(clock):
-    client = ToadBot(Config(token="x", channels=(), pat_emotes=()))
-    client._connection.user = NS(id=99)
-    client.build()
-    client.get_partial_messageable = replies = Replies()
+    client, replies = bot_client(pat_emotes=())
     pat(client)
     pat(client, emote="")
     assert replies.sent == []
