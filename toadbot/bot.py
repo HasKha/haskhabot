@@ -5,6 +5,7 @@ Features live in their own modules, each turned on per channel in config.json; t
 - event threads (threads.py) on new event posts ("threads");
 - signup reactions (signups.py) on new event posts ("signup_reactions");
 - reminders (reminders.py) set with /remind;
+- chat (chat.py): answering mentions with Claude ("chat");
 - slash commands (commands.py).
 """
 
@@ -17,6 +18,7 @@ import discord
 from discord import app_commands
 
 from . import commands
+from .chat import Chat
 from .mapping import RETRY_SECONDS, Mapping
 from .reminders import Reminders
 from .settings import Config, load_config
@@ -39,11 +41,12 @@ class ToadBot(discord.Client):
         self.reactions: dict[int, ReactionChannel] = {}  # reaction channel id -> its signup reactions
         self.threads: dict[int, ThreadChannel] = {}  # thread channel id -> its event threads
         self.reminders = Reminders()
+        self.chat = Chat(self, (), config.chat)  # answers nowhere until build()
         self.tree = app_commands.CommandTree(self)
 
     def build(self) -> None:
-        """One Mapping per list channel, routing by channel id, and one ThreadChannel and ReactionChannel per
-        channel with threads or signup reactions on."""
+        """One Mapping per list channel, routing by channel id, one ThreadChannel and ReactionChannel per
+        channel with threads or signup reactions on, and the chat for the channels with it on."""
         lists = self.config.lists()
         self.mappings = [Mapping(self, list_id, sources, self.config) for list_id, sources in lists.items()]
         self.by_channel = {}
@@ -52,6 +55,7 @@ class ToadBot(discord.Client):
                 self.by_channel.setdefault(channel_id, []).append(m)
         self.threads = {i: ThreadChannel(self, i) for i in self.config.channels_with("threads")}
         self.reactions = {i: ReactionChannel(self, i) for i in self.config.channels_with("signup_reactions")}
+        self.chat = Chat(self, self.config.channels_with("chat"), self.config.chat)
 
     async def setup_hook(self) -> None:
         # Built here, not in __init__: asyncio.Lock/Event need the running loop on older Pythons.
@@ -71,6 +75,8 @@ class ToadBot(discord.Client):
         log.info("Adding signup reactions in: %s", ", ".join(reacting) or "no channels")
         threading = [t.where() for t in self.threads.values() if t.check()]  # check() warns about the rest
         log.info("Opening event threads in: %s", ", ".join(threading) or "no channels")
+        if self.chat.channel_ids:
+            log.info("Chatting with %s in: %s", self.config.chat.model, ", ".join(self.chat.where()))
         # Concurrently, so a big channel's history scan doesn't delay the other lists.
         await asyncio.gather(*(m.rescan_logged() for m in self.mappings))
 
@@ -106,6 +112,7 @@ class ToadBot(discord.Client):
             await self.threads[channel_id].open_thread(message)
         if reactions:
             await reactions.react(message, emotes)
+        await self.chat.on_message(message)  # last: answering takes seconds
 
     async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent) -> None:
         self.reminders.post_edited(payload.message_id)

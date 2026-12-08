@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from toadbot.settings import ChannelConfig, Config, load_config, read_config_file
+from toadbot.settings import ChannelConfig, ChatSettings, Config, load_config, read_config_file
 
 SOURCE = {"id": 1, "list_in": [2]}
 
@@ -38,17 +38,20 @@ def test_valid_file(load):
         {"id": 3, "list_in": [4]},
         {"id": 5, "signup_reactions": True, "threads": False},
         {"id": 6, "threads": True},
+        {"id": 7, "chat": True},
     ])
     assert channels == (
         ChannelConfig(1, "scheduling", (2, 4), signup_reactions=True, threads=True),
         ChannelConfig(3, list_in=(4,)),
         ChannelConfig(5, signup_reactions=True),
         ChannelConfig(6, threads=True),
+        ChannelConfig(7, chat=True),
     )
     config = Config("x", channels)
     assert config.lists() == {2: (1,), 4: (1, 3)}  # a source can feed several lists, a list collect several sources
     assert config.channels_with("signup_reactions") == (1, 5)
     assert config.channels_with("threads") == (1, 6)
+    assert config.channels_with("chat") == (7,)
 
 
 @pytest.mark.parametrize("data, message", [
@@ -74,6 +77,7 @@ def test_invalid_combinations(load, data, message):
     ([{"id": 1, "list_in": ["2"]}], '"list_in" must be a list of integer'),
     ([{"id": 1, "threads": "yes"}], '"threads" must be true or false'),
     ([{"id": 1, "signup_reactions": 1}], '"signup_reactions" must be true or false'),
+    ([{"id": 1, "chat": "on"}], '"chat" must be true or false'),
     ([{"id": 1, "name": 5, "threads": True}], '"name" must be text'),
 ])
 def test_invalid_entries(load, data, message):
@@ -145,3 +149,59 @@ def test_example_config_is_valid():
     """config.example.json is what people copy: it must load."""
     example = Path(__file__).resolve().parent.parent / "config.example.json"
     assert read_config_file(example)
+
+
+# --- chat settings ---
+
+CHAT_VARS = ("ANTHROPIC_API_KEY", "CHAT_MODEL", "CHAT_CONTEXT_TOKENS", "CHAT_GAP_MINUTES", "CHAT_DAILY_LIMIT",
+             "CHAT_PROMPT_FILE")
+
+
+@pytest.fixture
+def chat_config(tmp_path, monkeypatch):
+    """load_config() with one chat channel and the given environment variables (and no .env)."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"channels": [{"id": 1, "chat": True}]}), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DISCORD_TOKEN", "abc")
+    monkeypatch.setenv("CONFIG_FILE", str(path))
+
+    def chat_config(**env):
+        for name in CHAT_VARS:
+            monkeypatch.delenv(name, raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        return load_config().chat
+
+    return chat_config
+
+
+def test_chat_settings_have_defaults(chat_config):
+    assert chat_config(ANTHROPIC_API_KEY="k") == ChatSettings(api_key="k")
+
+
+def test_chat_settings_from_the_environment(chat_config, tmp_path):
+    (tmp_path / "prompt.txt").write_text("﻿Be a toad.\n", encoding="utf-8")  # Notepad's BOM is dropped
+    assert chat_config(ANTHROPIC_API_KEY="k", CHAT_MODEL="claude-sonnet-5-5", CHAT_CONTEXT_TOKENS="9000",
+                       CHAT_GAP_MINUTES="30", CHAT_DAILY_LIMIT="0", CHAT_PROMPT_FILE="prompt.txt") == ChatSettings(
+        api_key="k", model="claude-sonnet-5-5", context_tokens=9000, gap_minutes=30, daily_limit=0, prompt="Be a toad.")
+
+
+def test_chat_without_an_api_key_stops_the_bot(chat_config):
+    with pytest.raises(SystemExit, match="ANTHROPIC_API_KEY is missing"):
+        chat_config()
+
+
+def test_a_missing_prompt_file_stops_the_bot(chat_config):
+    with pytest.raises(SystemExit, match="Can't read CHAT_PROMPT_FILE"):
+        chat_config(ANTHROPIC_API_KEY="k", CHAT_PROMPT_FILE="nope.txt")
+
+
+def test_no_api_key_needed_without_chat(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"channels": [SOURCE]}), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DISCORD_TOKEN", "abc")
+    monkeypatch.setenv("CONFIG_FILE", str(path))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert load_config().chat == ChatSettings()

@@ -1,4 +1,4 @@
-"""Settings: what the bot does in each channel in config.json, the token and tuning in environment variables (or .env).
+"""Settings: what the bot does in each channel in config.json, the tokens and tuning in environment variables (or .env).
 
 Relative paths, including the defaults, are relative to the working directory.
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 CONFIG_KEYS = ("channels",)
-FEATURE_KEYS = ("list_in", "signup_reactions", "threads")  # each turns a feature on in the channel
+FEATURE_KEYS = ("list_in", "signup_reactions", "threads", "chat")  # each turns a feature on in the channel
 CHANNEL_KEYS = ("id", "name", *FEATURE_KEYS)
 OLD_KEYS = ("mappings", "reaction_channels")  # the format before "channels"
 
@@ -28,6 +28,7 @@ class ChannelConfig:
     list_in: tuple[int, ...] = ()  # list channels this channel's event posts are listed in
     signup_reactions: bool = False
     threads: bool = False
+    chat: bool = False
 
 
 def check_keys(where: str, item: dict, allowed: tuple[str, ...]) -> None:
@@ -52,12 +53,12 @@ def read_channel(where: str, item) -> ChannelConfig:
         raise ValueError(f'{where}: "list_in" must be a list of integer channel IDs (no quotes)')
     if len(set(list_in)) < len(list_in):
         raise ValueError(f'{where}: "list_in" names a channel more than once')
-    for key in ("signup_reactions", "threads"):
+    for key in ("signup_reactions", "threads", "chat"):
         if type(item.get(key, False)) is not bool:
             raise ValueError(f'{where}: "{key}" must be true or false')
     channel = ChannelConfig(item["id"], name, tuple(list_in), item.get("signup_reactions", False),
-                            item.get("threads", False))
-    if not (channel.list_in or channel.signup_reactions or channel.threads):
+                            item.get("threads", False), item.get("chat", False))
+    if not (channel.list_in or channel.signup_reactions or channel.threads or channel.chat):
         raise ValueError(f"{where} turns nothing on: give it {', '.join(map(json.dumps, FEATURE_KEYS))}")
     return channel
 
@@ -98,12 +99,25 @@ def read_config_file(path: Path) -> tuple[ChannelConfig, ...]:
 
 
 @dataclass(frozen=True)
+class ChatSettings:
+    """The chat feature's environment variables. Used only when some channel has "chat" on."""
+
+    api_key: str = ""
+    model: str = "claude-haiku-5-5"
+    context_tokens: int = 6000  # roughly how much of the conversation to send with each question
+    gap_minutes: float = 60  # a pause this long starts a new conversation: older messages aren't sent
+    daily_limit: int = 200  # answers per day across all channels (UTC days); 0 for no limit
+    prompt: str = ""  # extra instructions from CHAT_PROMPT_FILE, e.g. a persona
+
+
+@dataclass(frozen=True)
 class Config:
     token: str
     channels: tuple[ChannelConfig, ...]
     preview_lines: int = 3
     history_limit: int | None = None
     keep_seconds: float = 4 * 3600  # how long an event stays listed after it starts
+    chat: ChatSettings = ChatSettings()
 
     def lists(self) -> dict[int, tuple[int, ...]]:
         """List channel -> the source channels it collects, in the order they appear in the config."""
@@ -114,7 +128,7 @@ class Config:
         return {list_id: tuple(sources) for list_id, sources in lists.items()}
 
     def channels_with(self, feature: str) -> tuple[int, ...]:
-        """The channels where a feature ("signup_reactions" or "threads") is on, in config order."""
+        """The channels where a feature ("signup_reactions", "threads" or "chat") is on, in config order."""
         return tuple(c.id for c in self.channels if getattr(c, feature))
 
 
@@ -128,10 +142,39 @@ def load_config() -> Config:
     except ValueError as e:
         sys.exit(str(e))
     history = os.getenv("HISTORY_LIMIT", "").strip()
+    try:
+        chat = load_chat_settings() if any(c.chat for c in channels) else ChatSettings()
+    except ValueError as e:
+        sys.exit(str(e))
     return Config(
         token=os.environ["DISCORD_TOKEN"],
         channels=channels,
         preview_lines=int(os.getenv("PREVIEW_LINES", "3")),
         history_limit=int(history) if history else None,
         keep_seconds=float(os.getenv("KEEP_AFTER_START_HOURS", "4")) * 3600,
+        chat=chat,
+    )
+
+
+def load_chat_settings() -> ChatSettings:
+    """The CHAT_* variables. Raises ValueError with a readable message if the key or the prompt file is missing."""
+    api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError('A channel has "chat" on but ANTHROPIC_API_KEY is missing (set it in the environment or in '
+                         '.env), or turn "chat" off')
+    prompt = ""
+    prompt_file = os.getenv("CHAT_PROMPT_FILE", "").strip()
+    if prompt_file:
+        try:
+            prompt = Path(prompt_file).read_text(encoding="utf-8-sig").strip()
+        except (OSError, UnicodeDecodeError) as e:  # a directory too: Docker mounts one for a missing file
+            raise ValueError(f"Can't read CHAT_PROMPT_FILE {Path(prompt_file).resolve()}: {e}") from e
+    defaults = ChatSettings()
+    return ChatSettings(
+        api_key=api_key,
+        model=os.getenv("CHAT_MODEL", "").strip() or defaults.model,
+        context_tokens=int(os.getenv("CHAT_CONTEXT_TOKENS") or defaults.context_tokens),
+        gap_minutes=float(os.getenv("CHAT_GAP_MINUTES") or defaults.gap_minutes),
+        daily_limit=int(os.getenv("CHAT_DAILY_LIMIT") or defaults.daily_limit),
+        prompt=prompt,
     )
