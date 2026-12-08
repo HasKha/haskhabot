@@ -25,7 +25,8 @@ class ReminderEnv:
         self.now = START - 3600
         monkeypatch.setattr(reminders, "time", NS(time=lambda: self.now))
         self.post = fake_message(post, mid=5)
-        self.sent, self.said = [], []
+        self.sent, self.said, self.private, self.dms = [], [], [], []
+        self.dms_closed = False
 
         async def fetch_message(message_id):
             if self.post is None:
@@ -35,18 +36,25 @@ class ReminderEnv:
         async def send_to_thread(text, **kwargs):
             self.sent.append(text)
 
-        async def defer():
+        async def defer(**kwargs):
             pass
 
         async def followup_send(text, **kwargs):
             self.said.append(text)
+            self.private.append(kwargs.get("ephemeral", False))
+
+        async def send_dm(text):
+            if self.dms_closed:
+                raise discord.Forbidden(NS(status=403, reason="Forbidden"), "Cannot send messages to this user")
+            self.dms.append(text)
 
         self.source.fetch_message = fetch_message
         self.thread = NS(id=5, parent_id=1, send=send_to_thread)
-        self.interaction = NS(channel=self.thread, response=NS(defer=defer), followup=NS(send=followup_send))
+        self.interaction = NS(channel=self.thread, response=NS(defer=defer), followup=NS(send=followup_send),
+                              user=NS(id=3, send=send_dm))
 
-    async def remind(self, minutes):
-        await commands.remind(self.client, self.interaction, minutes)
+    async def remind(self, minutes, dm=False):
+        await commands.remind(self.client, self.interaction, minutes, dm=dm)
         await settle()
 
     async def edit(self, content):
@@ -157,7 +165,7 @@ def test_remind_errors_without_a_start_time():
         async def fetch_message(message_id):
             return fake_message(content, mid=5)
 
-        async def defer():
+        async def defer(**kwargs):
             pass
 
         async def followup_send(text, **kwargs):
@@ -183,4 +191,39 @@ def test_remind_errors_without_a_start_time():
         assert expected in text and kwargs == {"ephemeral": True} and scheduled == 0
 
     text, kwargs, scheduled = run_remind("Raid <t:4102444800:F>")
-    assert "Reminder set" in text and "ephemeral" not in kwargs and scheduled == 1
+    assert "Reminder set" in text and not kwargs.get("ephemeral") and scheduled == 1
+
+
+def test_remindme_dms_a_link_to_the_post_and_its_start_without_anyone_chosen(monkeypatch):
+    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}")  # now is START - 1h, no one chosen
+
+    async def scenario():
+        await env.remind(30, dm=True)
+        await env.remind(30)  # a /remind on the same post and minutes is a separate reminder
+        assert "DM you at" in env.said[0] and "ping the chosen" in env.said[1]
+        assert env.private == [True, False]  # only the one who ran /remindme sees its reply
+        assert sorted(env.client.reminders.pending[5], key=str) == [(3, 30), 30]
+        # Moved to 10 minutes from now: due, so it's DMed with the new time; the /remind still waits for picks.
+        await env.edit(f"Raid <t:{START - 3000}:F>\n{SHIELD}")
+        assert env.sent == [] and len(env.dms) == 1
+        assert f"<t:{START - 3000}:F>" in env.dms[0] and "https://discord.test/m" in env.dms[0]
+        assert "Raid" in env.dms[0]
+        assert list(env.client.reminders.pending[5]) == [30]
+        await env.edit(f"Raid <t:{START - 3000}:F>\n{SHIELD} <@1>")
+        assert len(env.dms) == 1 and len(env.sent) == 1  # DMed once; the /remind pings on its own
+
+    env.run(scenario)
+
+
+def test_remindme_with_closed_dms_pings_them_in_the_thread(monkeypatch):
+    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>")
+    env.now = START - 60  # already due: sent right away
+    env.dms_closed = True
+
+    async def scenario():
+        await env.remind(30, dm=True)
+        assert "right away" in env.said[0]
+        assert env.dms == [] and len(env.sent) == 1 and env.sent[0].startswith("<@3> I couldn't DM you")
+        assert env.client.reminders.pending == {}
+
+    env.run(scenario)

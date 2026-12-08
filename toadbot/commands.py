@@ -3,6 +3,7 @@
 - /listsignups: who reacted with each signup emote (signups.py).
 - /pingchosen: ping the people the host chose for each role (chosen.py).
 - /remind: the same, some minutes before the event starts (reminders.py).
+- /remindme: a DM to whoever runs it, some minutes before the event starts (reminders.py).
 
 A command here only reads the interaction and replies; the feature's own module does the work.
 """
@@ -47,19 +48,27 @@ def register(bot: ToadBot) -> None:
     async def remind_command(interaction: discord.Interaction, minutes: app_commands.Range[int, 0, 1440]) -> None:
         await remind(bot, interaction, minutes)
 
+    @bot.tree.command(name="remindme", description="Get a DM some minutes before this event starts")
+    @app_commands.describe(minutes="How many minutes before the start time")
+    @app_commands.guild_only()
+    async def remindme_command(interaction: discord.Interaction, minutes: app_commands.Range[int, 0, 1440]) -> None:
+        await remind(bot, interaction, minutes, dm=True)
 
-async def fetch_event_post(bot: ToadBot, interaction: discord.Interaction, *, require_event: bool = True):
+
+async def fetch_event_post(bot: ToadBot, interaction: discord.Interaction, *, require_event: bool = True,
+                           ephemeral: bool = False):
     """(source channel, event post) for the thread the command ran in, or None after replying why not.
 
     Defers the reply first: fetching the post can take longer than Discord's 3 seconds. With require_event off,
-    a post that isn't an event post is returned too, for a command that explains that better itself.
+    a post that isn't an event post is returned too, for a command that explains that better itself. With
+    ephemeral on, the deferred reply is too: Discord makes the reply that follows match how it was deferred.
     """
     thread = interaction.channel
     source = bot.event_source(thread)
     if source is None:
         await interaction.response.send_message(NOT_AN_EVENT_THREAD, ephemeral=True)
         return None
-    await interaction.response.defer()
+    await interaction.response.defer(ephemeral=ephemeral)
     try:
         message = await source.fetch_message(thread.id)
     except discord.HTTPException:
@@ -105,8 +114,9 @@ async def ping_chosen(bot: ToadBot, interaction: discord.Interaction) -> None:
                                     allowed_mentions=discord.AllowedMentions(users=True))
 
 
-async def remind(bot: ToadBot, interaction: discord.Interaction, minutes: int) -> None:
-    found = await fetch_event_post(bot, interaction, require_event=False)  # refusal() says why there's no time
+async def remind(bot: ToadBot, interaction: discord.Interaction, minutes: int, dm: bool = False) -> None:
+    """/remind, or /remindme with dm: then only the user who ran it sees the replies."""
+    found = await fetch_event_post(bot, interaction, require_event=False, ephemeral=dm)  # refusal() says why
     if found is None:
         return
     source, message = found
@@ -115,5 +125,5 @@ async def remind(bot: ToadBot, interaction: discord.Interaction, minutes: int) -
     if error:
         await interaction.followup.send(error, ephemeral=True)
         return
-    replaced = bot.reminders.set(interaction.channel, source, minutes)
-    await interaction.followup.send(reminders.confirmation(entry, minutes, replaced))
+    replaced = bot.reminders.set(interaction.channel, source, minutes, interaction.user if dm else None)
+    await interaction.followup.send(reminders.confirmation(entry, minutes, replaced, dm), ephemeral=dm)

@@ -1,4 +1,4 @@
-"""Reminders (/remind): ping an event's chosen people some minutes before it starts.
+"""Reminders: ping an event's chosen people (/remind), or DM one person (/remindme), some minutes before it starts.
 
 A reminder follows its post: it reads it again on every edit, so a new start time or new picks are used. It's
 sent once, and dropped once the event starts or loses its start time. In memory only: a restart drops them.
@@ -27,41 +27,57 @@ def refusal(entry: Entry | None) -> str | None:
     return None
 
 
-def confirmation(entry: Entry, minutes: int, replaced: bool) -> str:
-    """The reply to /remind once the reminder is set."""
+def confirmation(entry: Entry, minutes: int, replaced: bool, dm: bool = False) -> str:
+    """The reply to /remind or /remindme (dm) once the reminder is set."""
     fire_at = entry.timestamp - minutes * 60
-    when = (f"at <t:{fire_at}:t> (<t:{fire_at}:R>), or as soon as someone is chosen"
-            if fire_at > time.time() else "as soon as someone is chosen")
+    due = fire_at <= time.time()
+    if dm:
+        what, when = "DM you", "right away" if due else f"at <t:{fire_at}:t> (<t:{fire_at}:R>)"
+    else:
+        what = "ping the chosen people"
+        when = "as soon as someone is chosen"
+        if not due:
+            when = f"at <t:{fire_at}:t> (<t:{fire_at}:R>), or {when}"
     note = f" This replaces the {minutes}-minute reminder already set." if replaced else ""
-    return f"Reminder set: I'll ping the chosen people {when}.{note}"
+    return f"Reminder set: I'll {what} {when}.{note}"
 
 
 def reminder_text(timestamp: int, rows: Rows, host: int | None = None) -> str:
     return f"⏰ Starting <t:{timestamp}:R>!\n" + chosen_text(rows, host)
 
 
+def dm_text(entry: Entry, post_url: str) -> str:
+    """A /remindme DM: the event, its start in the reader's own time zone and from now, and a link to the post."""
+    return f"⏰ **{entry.preview}** starts <t:{entry.timestamp}:F> (<t:{entry.timestamp}:R>).\n{post_url}"
+
+
 class Reminders:
     """The pending reminders, one task each, and the edit signals that wake them."""
 
     def __init__(self) -> None:
-        # Post id -> minutes before the start -> its task (held so it isn't garbage-collected).
-        self.pending: dict[int, dict[int, asyncio.Task]] = {}
+        # Post id -> key -> its task (held so it isn't garbage-collected). The key is the minutes before the
+        # start for a /remind, (user id, minutes) for a /remindme.
+        self.pending: dict[int, dict[int | tuple[int, int], asyncio.Task]] = {}
         self.edits: dict[int, asyncio.Event] = {}  # post id -> set on its next edit, to wake its reminders
-        self.pinged: dict[int, float] = {}  # post id -> when a reminder last pinged, so due reminders send once
+        # Post id -> who was reminded (None: the thread, else a user id) -> when, so reminders due together send once.
+        self.pinged: dict[int, dict[int | None, float]] = {}
 
-    def set(self, thread: discord.Thread, source: discord.abc.Messageable, minutes: int) -> bool:
-        """Start a reminder for the post this thread was started from. Returns whether it replaced one.
+    def set(self, thread: discord.Thread, source: discord.abc.Messageable, minutes: int,
+            user: discord.abc.User | None = None) -> bool:
+        """Start a reminder for the post this thread was started from, in the thread, or DMed to `user`.
+        Returns whether it replaced one.
 
-        The same `minutes` set twice replaces the first, which would otherwise ping twice.
+        The same `minutes` set twice (by the same user, for a DM) replaces the first, which would otherwise send twice.
         """
         # ponytail: in-memory only, so a restart drops pending reminders; persist if that bites.
+        key = minutes if user is None else (user.id, minutes)
         posts = self.pending.setdefault(thread.id, {})
-        replaced = posts.pop(minutes, None)
+        replaced = posts.pop(key, None)
         if replaced is not None:
             replaced.cancel()
-        task = asyncio.create_task(self.run(thread, source, minutes))
-        posts[minutes] = task
-        task.add_done_callback(lambda t: self.done(thread.id, minutes, t))
+        task = asyncio.create_task(self.run(thread, source, minutes, user))
+        posts[key] = task
+        task.add_done_callback(lambda t: self.done(thread.id, key, t))
         return replaced is not None
 
     def post_edited(self, post_id: int) -> None:
@@ -76,10 +92,10 @@ class Reminders:
             for task in self.pending.get(i, {}).values():
                 task.cancel()  # its done callback cleans up
 
-    def done(self, post_id: int, minutes: int, task: asyncio.Task) -> None:
+    def done(self, post_id: int, key, task: asyncio.Task) -> None:
         posts = self.pending.get(post_id)
-        if posts is not None and posts.get(minutes) is task:  # not a replaced one, whose successor is there now
-            del posts[minutes]
+        if posts is not None and posts.get(key) is task:  # not a replaced one, whose successor is there now
+            del posts[key]
         if not posts:
             self.pending.pop(post_id, None)
             self.edits.pop(post_id, None)
@@ -87,14 +103,16 @@ class Reminders:
         if not task.cancelled() and task.exception() is not None:
             log.error("Reminder for %s failed", post_id, exc_info=task.exception())
 
-    async def run(self, thread: discord.Thread, source: discord.abc.Messageable, minutes: int) -> None:
-        """Ping the post's chosen people `minutes` before it starts.
+    async def run(self, thread: discord.Thread, source: discord.abc.Messageable, minutes: int,
+                  user: discord.abc.User | None = None) -> None:
+        """Ping the post's chosen people, or DM `user`, `minutes` before it starts.
 
         The post is read again whenever it's edited, so a new start time moves the reminder and picks made
-        since /remind are pinged. Due with no one chosen, it waits for an edit that chooses someone. It's
+        since /remind are pinged. Due with no one chosen, a /remind waits for an edit that chooses someone. It's
         dropped once the event starts or loses its start time, and ends quietly if the post or thread is deleted.
         """
         post_id = thread.id
+        who = None if user is None else user.id
         said_waiting = False
         try:
             while True:
@@ -108,11 +126,16 @@ class Reminders:
                     return
                 fire_at = entry.timestamp - minutes * 60
                 if fire_at <= now:
-                    if self.pinged.get(post_id, 0) >= fire_at:
-                        return  # another reminder for this post already pinged since this one came due
+                    pinged = self.pinged.setdefault(post_id, {})
+                    if pinged.get(who, 0) >= fire_at:
+                        return  # another reminder for this post already pinged them since this one came due
+                    if user is not None:
+                        pinged[who] = now
+                        await self.send_dm(thread, source, user, dm_text(entry, message.jump_url))
+                        return
                     rows = chosen_rows(message_text(message))
                     if rows:
-                        self.pinged[post_id] = now  # before sending: reminders woken by this same edit skip
+                        pinged[who] = now  # before sending: reminders woken by this same edit skip
                         await thread.send(reminder_text(entry.timestamp, rows, host_id(message)),
                                           allowed_mentions=discord.AllowedMentions(users=True))
                         return
@@ -130,3 +153,14 @@ class Reminders:
             pass  # the post or its thread was deleted
         except discord.HTTPException:
             log.exception("[%s] Couldn't send the reminder for %s", source.id, post_id)
+
+    async def send_dm(self, thread: discord.Thread, source: discord.abc.Messageable, user: discord.abc.User,
+                      text: str) -> None:
+        """DM `text` to `user`; if their DMs are closed to the bot, ping them with it in the thread instead."""
+        try:
+            await user.send(text)
+        except discord.Forbidden:
+            log.info("[%s] Couldn't DM %s their reminder for %s: pinging them in the thread", source.id, user.id,
+                     thread.id)
+            await thread.send(f"<@{user.id}> I couldn't DM you this reminder (your DMs are closed to me):\n{text}",
+                              allowed_mentions=discord.AllowedMentions(users=True))

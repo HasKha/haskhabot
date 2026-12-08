@@ -144,7 +144,7 @@ def run_command(client, command, thread, post, *args):
     async def reply(content=None, *, embed=None, **kwargs):
         replies.append((embed.description if embed else content, kwargs))
 
-    async def defer():
+    async def defer(**kwargs):
         pass
 
     async def fetch_message(message_id):
