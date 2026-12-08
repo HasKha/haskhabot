@@ -15,7 +15,7 @@ from conftest import (
 from toadbot import commands, signups
 from toadbot.mapping import Mapping
 from toadbot.settings import Config
-from toadbot.signups import find_emotes, format_signups, signup_emojis, signup_rows
+from toadbot.signups import find_emotes, format_signups, players_line, signup_emojis, signup_rows
 
 ANIMATED = "<a:wave:222>"
 FORWARD = NS(type=discord.MessageReferenceType.forward, jump_url="https://discord.test/orig")
@@ -314,6 +314,12 @@ def test_signup_rows_counts_what_the_bot_placed_minus_the_bot():
     assert asyncio.run(signup_rows(message, bot_id=99)) == [(SHIELD, [5, 6]), (HEART, [])]
 
 
+def test_players_line_counts_each_player_once_plus_the_host():
+    assert players_line([(SHIELD, [1, 2]), (HEART, [2, 3])], host=7) == "-# Players: 4 (incl. host)"
+    assert players_line([(SHIELD, [7])], host=7) == "-# Players: 1 (incl. host)"  # host signed up too
+    assert players_line([(SHIELD, [1])], host=None) == "-# Players: 1 (incl. host)"  # posted by a bot
+
+
 def run_listsignups(client, thread, post):
     """Run /listsignups in `thread`, whose starter post is `post`; returns the texts the bot replied."""
     return [text for text, _ in run_command(client, commands.list_signups, thread, post)]
@@ -323,13 +329,13 @@ def test_listsignups_in_a_listed_source():
     client, _ = client_for((1, 2), reaction_channels=())
     post = fake_message(EVENT, mid=5, reactions=[reaction(SHIELD, [99, 6])])
     lists(client)[2].ingest(post)
-    assert run_listsignups(client, NS(id=5, parent_id=1), post) == [f"{SHIELD} **1**: <@6>"]
+    assert run_listsignups(client, NS(id=5, parent_id=1), post) == [f"{SHIELD} **1**: <@6>\n-# Players: 2 (incl. host)"]
 
 
 def test_listsignups_in_a_reaction_only_channel():
     client, _ = client_for((1, 2), reaction_channels=(9,))
     post = fake_message(EVENT, channel_id=9, mid=5, reactions=[reaction(SHIELD, [99, 6])])
-    assert run_listsignups(client, NS(id=5, parent_id=9), post) == [f"{SHIELD} **1**: <@6>"]
+    assert run_listsignups(client, NS(id=5, parent_id=9), post) == [f"{SHIELD} **1**: <@6>\n-# Players: 2 (incl. host)"]
 
 
 def test_listsignups_elsewhere_is_refused():

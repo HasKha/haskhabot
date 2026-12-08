@@ -18,8 +18,8 @@ from discord import app_commands
 
 from . import reminders
 from .chosen import chosen_rows, chosen_text, host_id, squad_join_text
-from .events import extract_entry, message_text
-from .signups import format_signups, signup_rows
+from .events import EMBED_LIMIT, extract_entry, message_text
+from .signups import format_signups, players_line, signup_rows
 
 if TYPE_CHECKING:
     from .bot import ToadBot
@@ -112,7 +112,9 @@ async def list_signups(bot: ToadBot, interaction: discord.Interaction) -> None:
     if not rows:
         await interaction.followup.send("No signup reactions on this post.")
         return
-    embed = discord.Embed(description=format_signups(rows), colour=discord.Colour.blurple())
+    footer = players_line(rows, host_id(message))
+    text = format_signups(rows, EMBED_LIMIT - len(footer) - 1) + "\n" + footer
+    embed = discord.Embed(description=text, colour=discord.Colour.blurple())
     await interaction.followup.send(embed=embed)
 
 

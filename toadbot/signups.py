@@ -70,6 +70,12 @@ def format_signups(rows: Sequence[tuple[str, Sequence[int]]], limit: int = EMBED
     return "\n".join(signup_line(mark, user_ids, budget) for mark, user_ids in rows)
 
 
+def players_line(rows: Sequence[tuple[str, Sequence[int]]], host: int | None) -> str:
+    """'-# Players: N (incl. host)': everyone signed up, counted once however many emotes they picked, plus the host."""
+    players = {user_id for _, user_ids in rows for user_id in user_ids} | ({host} if host is not None else set())
+    return f"-# Players: {len(players)} (incl. host)"
+
+
 async def signup_rows(message: discord.Message, bot_id: int) -> list[tuple[str, list[int]]]:
     """(emote, user ids) for each reaction the bot placed on the post, without the bot itself."""
     rows = []
