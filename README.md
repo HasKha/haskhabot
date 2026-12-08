@@ -88,7 +88,8 @@ they tell you to run them in an event's thread.
 
 Replies with one line per signup emote: the count and who reacted. Only the bot's own emotes are listed,
 and the bot itself isn't counted. A small line at the bottom gives the number of players: everyone
-signed up, counted once however many emotes they picked, plus the host (the post's author, unless a bot posted it).
+signed up, counted once however many emotes they picked, plus the host (the post's author). When a bot posted
+the event there's no host, and the line doesn't mention one.
 
 #### /pingchosen
 

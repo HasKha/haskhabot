@@ -220,6 +220,7 @@ def test_reaction_channels_can_include_an_unwatched_channel():
     send(client, other := fake_message(f"{EVENT} {SHIELD}", channel_id=9))
     send(client, watched := fake_message(f"{EVENT} {SHIELD}", channel_id=1, mid=2))
     assert other.calls == [SHIELD] and watched.calls == []
+    assert other.threads == []  # reactions only: no thread either
     assert lists(client)[2].entries.keys() == {2}  # channel 9's post isn't listed
     edit(client, edited := fake_message(f"{EVENT} {SHIELD} {HEART}", channel_id=9))
     assert edited.calls == [HEART]
@@ -317,7 +318,7 @@ def test_signup_rows_counts_what_the_bot_placed_minus_the_bot():
 def test_players_line_counts_each_player_once_plus_the_host():
     assert players_line([(SHIELD, [1, 2]), (HEART, [2, 3])], host=7) == "-# Players: 4 (incl. host)"
     assert players_line([(SHIELD, [7])], host=7) == "-# Players: 1 (incl. host)"  # host signed up too
-    assert players_line([(SHIELD, [1])], host=None) == "-# Players: 1 (incl. host)"  # posted by a bot
+    assert players_line([(SHIELD, [1])], host=None) == "-# Players: 1"  # posted by a bot: no host
 
 
 def run_listsignups(client, thread, post):
