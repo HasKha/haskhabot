@@ -8,10 +8,10 @@ import discord
 import pytest
 from conftest import HTTP_ERROR, client_for
 
-from haskhabot import pats
-from haskhabot.bot import HaskhaBot
-from haskhabot.pats import NOISES, TOAD, Pats
-from haskhabot.settings import Config
+from toadbot import pats
+from toadbot.bot import ToadBot
+from toadbot.pats import NOISES, TOAD, Pats
+from toadbot.settings import Config
 
 
 class Replies:
@@ -134,7 +134,7 @@ def test_pats_are_answered_in_threads_and_unconfigured_channels(clock):
 
 
 def test_an_empty_pat_emotes_list_turns_it_off(clock):
-    client = HaskhaBot(Config(token="x", channels=(), pat_emotes=()))
+    client = ToadBot(Config(token="x", channels=(), pat_emotes=()))
     client._connection.user = NS(id=99)
     client.build()
     client.get_partial_messageable = replies = Replies()
@@ -146,6 +146,6 @@ def test_an_empty_pat_emotes_list_turns_it_off(clock):
 def test_a_reply_that_fails_is_logged(clock, caplog):
     client, _ = bot_client()
     client.get_partial_messageable = Replies(fail=True)
-    with caplog.at_level(logging.WARNING, logger="haskhabot"):
+    with caplog.at_level(logging.WARNING, logger="toadbot"):
         pat(client)
     assert "[1] Couldn't answer a pat on message 5" in caplog.text

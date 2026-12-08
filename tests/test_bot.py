@@ -8,10 +8,10 @@ from types import SimpleNamespace as NS
 
 from conftest import CONFIG
 
-from haskhabot import bot
-from haskhabot.bot import HaskhaBot
-from haskhabot.mapping import Mapping
-from haskhabot.settings import ChannelConfig, Config
+from toadbot import bot
+from toadbot.bot import ToadBot
+from toadbot.mapping import Mapping
+from toadbot.settings import ChannelConfig, Config
 
 
 def config(*channels):
@@ -25,7 +25,7 @@ def mapping(source, list_):
 # --- client wiring ---
 
 def test_client_constructs_without_running_loop():
-    HaskhaBot(config())
+    ToadBot(config())
 
 
 # --- routing ---
@@ -61,7 +61,7 @@ class RecordingReactions:
 
 def test_build_groups_lists_and_routes_shared_channels():
     # source 1 feeds lists 2 and 3; list 3 also collects source 4
-    client = HaskhaBot(config(ChannelConfig(1, list_in=(2, 3), signup_reactions=True), ChannelConfig(4, list_in=(3,), signup_reactions=True)))
+    client = ToadBot(config(ChannelConfig(1, list_in=(2, 3), signup_reactions=True), ChannelConfig(4, list_in=(3,), signup_reactions=True)))
     client.build()
     lists = {m.list_id: m.source_ids for m in client.mappings}
     assert lists == {2: (1,), 3: (1, 4)}
@@ -71,7 +71,7 @@ def test_build_groups_lists_and_routes_shared_channels():
 
 
 def test_client_routes_events_to_every_list_using_the_channel():
-    client = HaskhaBot(config(ChannelConfig(1, list_in=(2, 3), signup_reactions=True), ChannelConfig(4, list_in=(3,), signup_reactions=True)))
+    client = ToadBot(config(ChannelConfig(1, list_in=(2, 3), signup_reactions=True), ChannelConfig(4, list_in=(3,), signup_reactions=True)))
     a, b = RecordingMapping("list 2", (1,)), RecordingMapping("list 3", (1, 4))
     r1, r4 = RecordingReactions(), RecordingReactions()
     client.by_channel = {1: [a, b], 2: [a], 3: [b], 4: [b]}
@@ -104,7 +104,7 @@ def test_client_routes_events_to_every_list_using_the_channel():
 
 def test_watcher_isolates_a_failing_mapping(monkeypatch):
     monkeypatch.setattr(bot, "RETRY_SECONDS", 0)
-    client = HaskhaBot(config())
+    client = ToadBot(config())
     broken, healthy = mapping(source=1, list_=2), mapping(source=3, list_=4)
     rounds = []
 
@@ -130,7 +130,7 @@ def test_watcher_isolates_a_failing_mapping(monkeypatch):
 
 def test_a_failing_command_sync_does_not_stop_startup():
     async def run():
-        client = HaskhaBot(CONFIG)
+        client = ToadBot(CONFIG)
 
         async def broken_sync(*args, **kwargs):
             raise OSError("network down")
@@ -148,7 +148,7 @@ def test_a_failing_command_sync_does_not_stop_startup():
 def test_no_async_comprehension_inside_another_comprehension():
     """A SyntaxError before Python 3.11, which would stop the whole bot starting; the README promises 3.9+."""
     comps = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-    sources = list(Path(__file__).resolve().parent.parent.glob("haskhabot/*.py"))
+    sources = list(Path(__file__).resolve().parent.parent.glob("toadbot/*.py"))
     assert sources  # the check below would pass vacuously on an empty list
     for source in sources:
         tree = ast.parse(source.read_text(encoding="utf-8"))

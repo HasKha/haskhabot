@@ -4,9 +4,9 @@ from types import SimpleNamespace as NS
 
 from conftest import CUSTOM, EVENT, HEART, SHIELD, client_for, fake_message, run_command
 
-from haskhabot import commands
-from haskhabot.chosen import chosen_rows, chosen_text, host_id
-from haskhabot.reminders import reminder_text
+from toadbot import commands
+from toadbot.chosen import chosen_rows, chosen_text, host_id
+from toadbot.reminders import reminder_text
 
 
 def test_chosen_are_the_names_written_beside_each_emote():

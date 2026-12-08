@@ -15,7 +15,7 @@ import discord
 
 from .events import TIMESTAMP_RE, extract_entry, forwarded_from, make_preview, message_text
 
-log = logging.getLogger("haskhabot")
+log = logging.getLogger("toadbot")
 
 # Optional, in each thread channel: only event threads need them.
 THREAD_PERMISSIONS = ("create_public_threads", "send_messages_in_threads")

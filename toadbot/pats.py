@@ -16,7 +16,7 @@ from typing import Iterable
 import discord
 import emoji
 
-log = logging.getLogger("haskhabot")
+log = logging.getLogger("toadbot")
 
 NOISES = (
     "*happy toad noises*",

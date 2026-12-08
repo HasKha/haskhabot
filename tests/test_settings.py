@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from haskhabot.settings import ChannelConfig, Config, load_config, read_config_file
+from toadbot.settings import ChannelConfig, Config, load_config, read_config_file
 
 SOURCE = {"id": 1, "list_in": [2]}
 

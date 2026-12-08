@@ -13,7 +13,7 @@ import discord
 from .events import EMPTY_TEXT, Entry, extract_entry, render_pages, upcoming
 from .settings import Config
 
-log = logging.getLogger("haskhabot")
+log = logging.getLogger("toadbot")
 
 DEBOUNCE_SECONDS = 2.0
 EMPTY_EMOJI = "toad_pleasure_pain"  # server emoji appended to EMPTY_TEXT, if it exists

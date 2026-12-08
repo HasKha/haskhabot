@@ -9,7 +9,7 @@ from types import SimpleNamespace as NS
 import discord
 from discord.components import _component_factory
 
-from haskhabot.events import (
+from toadbot.events import (
     BRAILLE_BLANK,
     EMBED_LIMIT,
     Entry,
@@ -20,8 +20,8 @@ from haskhabot.events import (
     render_pages,
     upcoming,
 )
-from haskhabot.settings import ChannelConfig, Config
-from haskhabot.mapping import EMPTY_EMOJI, MAX_WAIT_SECONDS, Mapping
+from toadbot.settings import ChannelConfig, Config
+from toadbot.mapping import EMPTY_EMOJI, MAX_WAIT_SECONDS, Mapping
 from conftest import CONFIG, FakeChannel
 
 POSTED = datetime(2026, 10, 4, 12, 0, tzinfo=timezone.utc)

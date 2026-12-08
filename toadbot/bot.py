@@ -25,10 +25,10 @@ from .settings import Config, load_config
 from .signups import ReactionChannel
 from .threads import ThreadChannel
 
-log = logging.getLogger("haskhabot")
+log = logging.getLogger("toadbot")
 
 
-class HaskhaBot(discord.Client):
+class ToadBot(discord.Client):
     """Holds every feature's state, built from the config, and hands each Discord event to the features it concerns."""
 
     def __init__(self, config: Config):
@@ -162,5 +162,5 @@ class HaskhaBot(discord.Client):
 
 def main() -> None:
     config = load_config()
-    HaskhaBot(config).run(config.token, root_logger=True)
+    ToadBot(config).run(config.token, root_logger=True)
 
