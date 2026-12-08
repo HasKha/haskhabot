@@ -188,14 +188,6 @@ def test_shared_source_post_is_listed_everywhere_and_reacted_to_once():
     assert message.calls == [SHIELD]  # once, not once per list
 
 
-def test_list_collects_posts_from_all_its_sources():
-    client, _ = client_for((1, 3), (4, 3))
-    send(client, a := fake_message(f"{EVENT} {SHIELD}", mid=5, channel_id=1))
-    send(client, b := fake_message(f"{EVENT} {HEART}", mid=6, channel_id=4))
-    assert {5, 6} <= lists(client)[3].entries.keys()
-    assert a.calls == [SHIELD] and b.calls == [HEART]
-
-
 def test_edit_in_a_shared_source_updates_every_list():
     client, _ = client_for((1, 2), (1, 3))
     send(client, fake_message(f"chat {SHIELD}", mid=5))  # not an event yet

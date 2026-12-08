@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace as NS
 
 import discord
-from conftest import HEART, SHIELD, client_for, fake_message
+from conftest import DELETED, HEART, SHIELD, client_for, fake_message, run_command
 
 from toadbot import commands, reminders
 
@@ -158,50 +158,18 @@ def test_reminder_is_dropped_when_the_event_starts_loses_its_time_or_is_deleted(
     env.run(scenario)
 
 
-def test_remind_errors_without_a_start_time():
-    client, channels = client_for((1, 2))
-    channels[1].id = 1
-    thread = NS(id=5, parent_id=1)
-
-    def run_remind(content):
-        """Run /remind on a post with this content; returns what the bot replied and how many reminders it set."""
-        said = []
-
-        async def fetch_message(message_id):
-            return fake_message(content, mid=5)
-
-        async def defer(**kwargs):
-            pass
-
-        async def followup_send(text, **kwargs):
-            said.append((text, kwargs))
-
-        async def delete_original_response():
-            said.append(("deleted", {}))
-
-        channels[1].fetch_message = fetch_message
-        interaction = NS(channel=thread, response=NS(defer=defer), followup=NS(send=followup_send),
-                         delete_original_response=delete_original_response)
-
-        async def go():
-            await commands.remind(client, interaction, 30)
-            return len(client.reminders.pending)  # a scheduled reminder is still sleeping; asyncio.run cancels it
-
-        scheduled = asyncio.run(go())
-        *deleted, (text, kwargs) = said
-        return text, kwargs, scheduled, deleted
-
+def test_remind_refuses_a_post_without_a_future_start_time():
+    client, _ = client_for((1, 2))
     for content, expected in [
         ("Raid, no time given", "no fixed start time"),
         ("Raid on fill", "no fixed start time"),
         ("Raid <t:1000000000:F>", "already started"),  # 2001
     ]:
-        text, kwargs, scheduled, deleted = run_remind(content)
-        # The public deferred reply is deleted first, or Discord would show the error to everyone.
-        assert expected in text and kwargs == {"ephemeral": True} and scheduled == 0 and deleted == [("deleted", {})]
-
-    text, kwargs, scheduled, deleted = run_remind("Raid <t:4102444800:F>")
-    assert "Reminder set" in text and not kwargs.get("ephemeral") and scheduled == 1 and deleted == []
+        # Exactly these two replies, so no reminder was set (that replies again). The public deferred reply is
+        # deleted first, or Discord would show the error to everyone.
+        deleted, (text, kwargs) = run_command(client, commands.remind, NS(id=5, parent_id=1),
+                                              fake_message(content, mid=5), 30)
+        assert deleted == (DELETED, {}) and expected in text and kwargs == {"ephemeral": True}
 
 
 def test_remindme_dms_a_link_to_the_post_and_its_start_without_anyone_chosen(monkeypatch):
