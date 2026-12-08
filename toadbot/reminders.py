@@ -64,9 +64,6 @@ class Reminders:
         self.edits: dict[int, asyncio.Event] = {}  # post id -> set on its next edit, to wake its reminders
         # Post id -> who was reminded (None: the thread, else a user id) -> when, so reminders due together send once.
         self.pinged: dict[int, dict[int | None, float]] = {}
-        # Post id -> the fetch of it in flight, shared by its reminders woken by the same edit: one request per
-        # edit, not one per reminder.
-        self.reads: dict[int, asyncio.Task] = {}
 
     def set(self, thread: discord.Thread, source: discord.abc.Messageable, minutes: int,
             user: discord.abc.User | None = None) -> bool:
@@ -91,7 +88,6 @@ class Reminders:
 
     def post_edited(self, post_id: int) -> None:
         """Wake the post's pending reminders so they read it again."""
-        self.reads.pop(post_id, None)  # a read begun before the edit may return the old post: don't share it
         edited = self.edits.pop(post_id, None)
         if edited is not None:
             edited.set()
@@ -110,7 +106,6 @@ class Reminders:
             self.pending.pop(post_id, None)
             self.edits.pop(post_id, None)
             self.pinged.pop(post_id, None)
-            self.reads.pop(post_id, None)
         if not task.cancelled() and task.exception() is not None:
             log.error("Reminder for %s failed", post_id, exc_info=task.exception())
 
@@ -128,7 +123,9 @@ class Reminders:
         try:
             while True:
                 edited = self.edits.setdefault(post_id, asyncio.Event())  # before reading: no edit slips past
-                message = await self.read(source, post_id)
+                # ponytail: one fetch per reminder per edit; discord.py waits out rate limits, so a busy post only
+                # delays them. Share one fetch per edit if that delay ever shows.
+                message = await source.fetch_message(post_id)
                 entry = extract_entry(message, 1)
                 now = time.time()
                 if entry is None or entry.on_fill or entry.timestamp <= now:
@@ -164,14 +161,6 @@ class Reminders:
             pass  # the post or its thread was deleted
         except discord.HTTPException:
             log.exception("[%s] Couldn't send the reminder for %s", source.id, post_id)
-
-    async def read(self, source: discord.abc.Messageable, post_id: int) -> discord.Message:
-        """Fetch the post, joining a fetch of it already in flight."""
-        read = self.reads.get(post_id)
-        if read is None:
-            read = self.reads[post_id] = asyncio.create_task(source.fetch_message(post_id))
-            read.add_done_callback(lambda t: self.reads.pop(post_id) if self.reads.get(post_id) is t else None)
-        return await asyncio.shield(read)  # shielded: a reminder cancelled while waiting mustn't cancel the others'
 
     async def send_dm(self, thread: discord.Thread, source: discord.abc.Messageable, user: discord.abc.User,
                       text: str) -> None:

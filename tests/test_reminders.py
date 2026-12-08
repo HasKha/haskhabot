@@ -28,11 +28,8 @@ class ReminderEnv:
         self.sent, self.said, self.private, self.dms = [], [], [], []
         self.sent_mentions = []  # the allowed_mentions of each message sent to the thread
         self.dms_closed = False
-        self.fetches = 0
 
         async def fetch_message(message_id):
-            self.fetches += 1
-            await asyncio.sleep(0)  # a request takes a while: reminders woken together join it
             if self.post is None:
                 raise discord.NotFound(NS(status=404, reason="Not Found"), "Unknown Message")
             return self.post
@@ -237,22 +234,6 @@ def test_remindme_set_again_after_its_dm_sends_again(monkeypatch):
         await env.remind(30, dm=True)
         await env.remind(10, dm=True)  # due too, set after the first DM: said it'd DM right away, so it does
         assert "right away" in env.said[2] and len(env.dms) == 2
-
-    env.run(scenario)
-
-
-def test_reminders_woken_by_one_edit_read_the_post_once(monkeypatch):
-    env = ReminderEnv(monkeypatch, f"Raid <t:{START}:F>\n{SHIELD}")
-
-    async def scenario():
-        await env.remind(30)
-        for user_id in (3, 4, 6):
-            await env.remind(30, dm=True, user=NS(id=user_id, send=env.user.send))
-        before = env.fetches
-        await env.edit(f"Raid <t:{START + 600}:F>\n{SHIELD}")
-        # One read for the list and reactions (bot.py), one shared by the 4 reminders (not one each).
-        assert env.fetches == before + 2 and len(env.client.reminders.pending[5]) == 4
-        assert env.client.reminders.reads == {}  # done reads aren't kept: the next edit fetches it fresh
 
     env.run(scenario)
 
