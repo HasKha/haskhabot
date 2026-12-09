@@ -88,10 +88,11 @@ the channel keeps only the forwards still worth reading. A forward of an event t
 earlier is deleted as soon as it's posted.
 
 Only forwards with a timestamp are deleted: the channel's own posts, "on fill" forwards (no start time to
-count from) and forwards that aren't event posts stay. On startup the bot scans the channel (up to
-`HISTORY_LIMIT` messages) and deletes the forwards whose time passed while it was off. A deleted forward
-also leaves the event list then: with the default `KEEP_AFTER_START_HOURS` of 2, that's when the list drops it
-anyway. A longer setting doesn't keep deleted forwards listed.
+count from) and forwards that aren't event posts stay. On startup, and when it gets its permissions back,
+the bot scans the channel (up to `HISTORY_LIMIT` messages) and deletes the forwards whose time passed
+while it was off or couldn't see them. A deleted forward also leaves the event list then: with the default
+`KEEP_AFTER_START_HOURS` of 2, that's when the list drops it anyway. A longer setting doesn't keep deleted
+forwards listed.
 
 This needs the **Manage Messages** permission in each of these channels (to delete other people's posts).
 Without it the bot logs one warning, deletes nothing, and keeps everything else working; it notices within a
@@ -185,8 +186,9 @@ answer pats in list channels (it would mistake its answer for part of the list),
    (View Channels, Send Messages, Manage Messages, Embed Links, Read Message History, Add Reactions,
    Create Public Threads, Send Messages in Threads.)
    Already invited the bot? Open the new URL again to re-invite it: the slash commands, the reactions,
-   the threads and deleting past forwards need the extra scope and permissions. The commands register when the bot starts and should show
-   up right away; if they don't, reload Discord (Ctrl+R) and check the bot's log for "Couldn't register".
+   the threads and deleting past forwards need the extra scope and permissions. The commands register
+   when the bot starts and should show up right away; if they don't, reload Discord (Ctrl+R) and check
+   the bot's log for "Couldn't register".
 4. In Discord: **User Settings → Advanced → Developer Mode** on, then right-click each channel →
    **Copy Channel ID** for each channel you'll put in `config.json`.
 
@@ -221,8 +223,9 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
 | `delete_past_forwards` | `true` to delete forwarded event posts 2 hours after they start ([Past forwards](#past-forwards)). |
 
 Every channel feature is off unless the entry turns it on, and an entry must turn at least one on. Above,
-`scheduling` is listed in two lists, gets reactions and threads, and has its past forwards deleted; `partner-events` is only listed, in the
-second list, which combines both channels; `fills` isn't listed anywhere but gets reactions and threads.
+`scheduling` is listed in two lists, gets reactions and threads, and has its past forwards deleted;
+`partner-events` is only listed, in the second list, which combines both channels; `fills` isn't listed
+anywhere but gets reactions and threads.
 
 List channels don't get an entry of their own (the bot would act on its own list posts), and each channel
 has one entry. IDs are plain numbers (no quotes). Unknown keys are rejected, so a misspelled setting

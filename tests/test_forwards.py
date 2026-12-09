@@ -3,11 +3,13 @@
 import asyncio
 from types import SimpleNamespace as NS
 
+import aiohttp
 import discord
+import pytest
 from conftest import HTTP_ERROR, client_for, fake_message, send
 
 from toadbot import forwards
-from toadbot.forwards import DELETE_AFTER_SECONDS, MAX_WAIT_SECONDS, RETRY_SECONDS, delete_at
+from toadbot.forwards import DELETE_AFTER_SECONDS, MAX_WAIT_SECONDS, RETRY_LATER_SECONDS, RETRY_SECONDS, delete_at
 
 FORWARD = NS(type=discord.MessageReferenceType.forward, jump_url="https://discord.test/orig")
 START = 1790000000
@@ -41,7 +43,7 @@ def cleanup_client(monkeypatch, now=NOW, history=(), fail=(), **options):
     return client, channels, deleted
 
 
-def test_delete_at_is_half_an_hour_after_a_forwards_start():
+def test_delete_at_is_two_hours_after_a_forwards_start():
     assert delete_at(forward(1)) == START + DELETE_AFTER_SECONDS
     assert delete_at(forward(1, text=f"Raid <t:{START + 7200}:t> to")) == START + DELETE_AFTER_SECONDS  # the earliest
     assert delete_at(fake_message(f"Raid <t:{START}:F>")) is None  # the channel's own posts are kept
@@ -105,6 +107,44 @@ def test_a_post_that_cant_be_deleted_is_dropped_not_retried(monkeypatch):
     asyncio.run(client.forwards[1].delete_due())
     assert deleted == [12] and client.forwards[1].due == {}
     assert client.forwards[1].seconds_until_next() == MAX_WAIT_SECONDS
+
+
+@pytest.mark.parametrize("error", [
+    discord.DiscordServerError(NS(status=503, reason="Service Unavailable"), ""),
+    aiohttp.ServerDisconnectedError(),  # a dropped connection, which isn't an OSError
+    ConnectionResetError(10054, "reset"),
+    asyncio.TimeoutError(),
+])
+def test_a_server_or_network_error_is_retried_later(monkeypatch, error):
+    errors = {10: error}
+    client, _, deleted = cleanup_client(monkeypatch, fail=errors)
+    cleanup = client.forwards[1]
+    send(client, forward(10))
+    asyncio.run(cleanup.delete_due())
+    assert deleted == [] and cleanup.due == {10: NOW + RETRY_LATER_SECONDS}
+    assert cleanup.seconds_until_next() == RETRY_LATER_SECONDS
+
+    errors.clear()  # Discord is back
+    monkeypatch.setattr(forwards.time, "time", lambda: NOW + RETRY_LATER_SECONDS)
+    asyncio.run(cleanup.delete_due())
+    assert deleted == [10] and cleanup.due == {}
+
+
+def test_losing_sight_of_the_channel_rescans_when_its_back(monkeypatch):
+    history = []
+    client, channels, deleted = cleanup_client(monkeypatch, history=history)
+    cleanup = client.forwards[1]
+    asyncio.run(cleanup.rescan_logged())
+    assert cleanup.scanned and cleanup.due == {}
+
+    channels[1]._permissions.view_channel = False
+    cleanup.check()
+    history.append(forward(10))  # posted while the bot couldn't see it: no message event
+    assert not cleanup.scanned
+    channels[1]._permissions.view_channel = True
+    asyncio.run(cleanup.rescan_logged())  # as watch_access() does while it's not scanned
+    asyncio.run(cleanup.delete_due())
+    assert cleanup.scanned and deleted == [10]
 
 
 def test_a_deleted_forward_is_forgotten(monkeypatch):

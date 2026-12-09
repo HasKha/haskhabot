@@ -13,16 +13,24 @@ import asyncio
 import logging
 import time
 
+import aiohttp
 import discord
 
 from .events import extract_entry, forwarded_from
 
 log = logging.getLogger("toadbot")
 
-DELETE_AFTER_SECONDS = 2 * 3600  # after the event starts
+DELETE_AFTER_HOURS = 2  # after the event starts
+DELETE_AFTER_SECONDS = DELETE_AFTER_HOURS * 3600
 # Read Message History for the startup scan, Manage Messages to delete other people's posts.
 DELETE_PERMISSIONS = ("view_channel", "read_message_history", "manage_messages")
 RETRY_SECONDS = 60  # while the bot can't delete here, how often it looks again
+# After a Discord server error (5xx) or a network error, both of which discord.py has already retried a few
+# times, when to try that post again.
+RETRY_LATER_SECONDS = 300
+# What a delete fails with when the trouble is Discord's or the network's, not the post's. A dropped connection is
+# an aiohttp.ClientError but not always an OSError (ServerDisconnectedError), a slow one an asyncio.TimeoutError.
+TRANSIENT_ERRORS = (discord.DiscordServerError, aiohttp.ClientError, OSError, asyncio.TimeoutError)
 MAX_WAIT_SECONDS = 3600  # look at least hourly, as a safety net
 
 
@@ -66,6 +74,10 @@ class ForwardCleanup:
             state = "ok"
         else:
             state = "no permission"
+        if state != "ok":
+            # Without View Channel or Read Message History the bot misses the forwards posted meanwhile: scan
+            # again once it's back (watch_access() rescans while this is False).
+            self.scanned = False
         if state != self.state:
             if state == "ok":
                 log.info("[%s] Deleting past forwards is back on", self.where())
@@ -100,7 +112,8 @@ class ForwardCleanup:
         found = 0
         async for message in channel.history(limit=self.history_limit):
             found += self.track(message)
-        log.info("[%s] Found %d forwarded event posts to delete 2 hours after they start", self.where(), found)
+        log.info("[%s] Found %d forwarded event posts to delete %d hours after they start", self.where(), found,
+                 DELETE_AFTER_HOURS)
 
     async def rescan_logged(self) -> None:
         """rescan(), logging failures so they can't affect the other features."""
@@ -137,14 +150,21 @@ class ForwardCleanup:
             if not self.check():
                 return
             # Dropped before deleting, so a post that can't be deleted isn't tried again every loop: the next
-            # rescan (a restart or reconnect) picks it up again.
+            # rescan (a restart, a reconnect or access coming back) picks it up again.
             if self.due.pop(message_id, None) is None:
                 continue  # deleted by someone else meanwhile
             try:
                 await self.client.get_channel(self.channel_id).get_partial_message(message_id).delete()
             except discord.NotFound:
                 continue
+            except TRANSIENT_ERRORS as e:
+                # Not the post's fault: try again later rather than keep it until a restart.
+                self.due[message_id] = time.time() + RETRY_LATER_SECONDS
+                log.warning("[%s] Couldn't delete the past forward %s, trying again in %d minutes: %r",
+                            self.label, message_id, RETRY_LATER_SECONDS // 60, e)
+                continue
             except discord.HTTPException as e:
                 log.warning("[%s] Couldn't delete the past forward %s: %s", self.label, message_id, e)
                 continue
-            log.info("[%s] Deleted the forward %s: its event started over 2 hours ago", self.where(), message_id)
+            log.info("[%s] Deleted the forward %s: its event started over %d hours ago", self.where(), message_id,
+                     DELETE_AFTER_HOURS)

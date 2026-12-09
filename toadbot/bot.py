@@ -105,8 +105,9 @@ class ToadBot(discord.Client):
         """The channel holding the event post this thread was started from, or None if it isn't one."""
         parent_id = getattr(thread, "parent_id", None)
         found = [m for m in self.by_channel.get(parent_id, []) if m.event_in_thread(thread) is not None]
-        # A channel with reactions or threads needn't be a source, so its posts may not be listed anywhere: there,
-        # any thread counts (the bot reacts to and opens threads on event posts only).
+        # A channel with any other feature on needn't be a source, so its posts may not be listed anywhere: there,
+        # any thread counts. Usually that's one on an event post (the bot reacts to and opens threads on those
+        # only), though in a channel that only deletes past forwards it's whatever post someone opened it on.
         event_channel = found or any(parent_id in d for d in (self.reactions, self.threads, self.forwards))
         return self.get_channel(parent_id) if event_channel else None
 
