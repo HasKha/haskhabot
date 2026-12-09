@@ -4,6 +4,7 @@ Features live in their own modules, most turned on per channel in config.json; t
 - the event list (events.py, mapping.py): event posts in source channels ("list_in"), listed in list channels;
 - event threads (threads.py) on new event posts ("threads");
 - signup reactions (signups.py) on new event posts ("signup_reactions");
+- deleting forwarded event posts 2 hours after they start (forwards.py, "delete_past_forwards");
 - reminders (reminders.py) set with /remind and /remindme;
 - pats (pats.py): a happy noise for a pat emote (:ToadPat:) on the bot's own messages, in any channel but lists;
 - slash commands (commands.py).
@@ -18,6 +19,7 @@ import discord
 from discord import app_commands
 
 from . import commands
+from .forwards import ForwardCleanup
 from .mapping import RETRY_SECONDS, Mapping
 from .pats import Pats
 from .reminders import Reminders
@@ -40,13 +42,15 @@ class ToadBot(discord.Client):
         self.by_channel: dict[int, list[Mapping]] = {}  # source and list channel ids -> the lists using them
         self.reactions: dict[int, ReactionChannel] = {}  # reaction channel id -> its signup reactions
         self.threads: dict[int, ThreadChannel] = {}  # thread channel id -> its event threads
+        self.forwards: dict[int, ForwardCleanup] = {}  # channel id -> its forwards waiting to be deleted
         self.reminders = Reminders()
         self.pats = Pats(self, ())  # rebuilt by build()
         self.tree = app_commands.CommandTree(self)
 
     def build(self) -> None:
-        """One Mapping per list channel, routing by channel id, and one ThreadChannel and ReactionChannel per
-        channel with threads or signup reactions on; pats everywhere but list channels."""
+        """One Mapping per list channel, routing by channel id, and one ThreadChannel, ReactionChannel and
+        ForwardCleanup per channel with threads, signup reactions or past forwards deleted; pats everywhere but
+        list channels."""
         lists = self.config.lists()
         self.mappings = [Mapping(self, list_id, sources, self.config) for list_id, sources in lists.items()]
         self.by_channel = {}
@@ -55,12 +59,15 @@ class ToadBot(discord.Client):
                 self.by_channel.setdefault(channel_id, []).append(m)
         self.threads = {i: ThreadChannel(self, i) for i in self.config.channels_with("threads")}
         self.reactions = {i: ReactionChannel(self, i) for i in self.config.channels_with("signup_reactions")}
+        self.forwards = {i: ForwardCleanup(self, i, self.config.history_limit)
+                         for i in self.config.channels_with("delete_past_forwards")}
         self.pats = Pats(self, self.config.pat_emotes, skip_channels=[m.list_id for m in self.mappings])
 
     async def setup_hook(self) -> None:
         # Built here, not in __init__: asyncio.Lock/Event need the running loop on older Pythons.
         self.build()
         self.updaters = [asyncio.create_task(m.run_updater()) for m in self.mappings]
+        self.deleters = [asyncio.create_task(f.run()) for f in self.forwards.values()]
         self.watcher = asyncio.create_task(self.watch_access())
         commands.register(self)
         try:
@@ -75,8 +82,11 @@ class ToadBot(discord.Client):
         log.info("Adding signup reactions in: %s", ", ".join(reacting) or "no channels")
         threading = [t.where() for t in self.threads.values() if t.check()]  # check() warns about the rest
         log.info("Opening event threads in: %s", ", ".join(threading) or "no channels")
+        deleting = [f.where() for f in self.forwards.values()]  # rescan_logged() below warns if it can't
+        log.info("Deleting past forwards in: %s", ", ".join(deleting) or "no channels")
         # Concurrently, so a big channel's history scan doesn't delay the other lists.
-        await asyncio.gather(*(m.rescan_logged() for m in self.mappings))
+        await asyncio.gather(*(m.rescan_logged() for m in self.mappings),
+                             *(f.rescan_logged() for f in self.forwards.values()))
 
     async def watch_access(self) -> None:
         # Stay connected and retry rather than exiting: a restart loop would burn through Discord's
@@ -86,9 +96,10 @@ class ToadBot(discord.Client):
         await self.wait_until_ready()
         while not self.is_closed():
             await asyncio.sleep(RETRY_SECONDS)
-            for optional in (*self.reactions.values(), *self.threads.values()):
+            for optional in (*self.reactions.values(), *self.threads.values(), *self.forwards.values()):
                 optional.check()  # warns if an optional permission was removed or granted since last time
-            await asyncio.gather(*(m.recheck_access() for m in self.mappings))
+            await asyncio.gather(*(m.recheck_access() for m in self.mappings),
+                                 *(f.rescan_logged() for f in self.forwards.values() if not f.scanned))
 
     def event_source(self, thread) -> discord.abc.Messageable | None:
         """The channel holding the event post this thread was started from, or None if it isn't one."""
@@ -96,13 +107,15 @@ class ToadBot(discord.Client):
         found = [m for m in self.by_channel.get(parent_id, []) if m.event_in_thread(thread) is not None]
         # A channel with reactions or threads needn't be a source, so its posts may not be listed anywhere: there,
         # any thread counts (the bot reacts to and opens threads on event posts only).
-        event_channel = found or parent_id in self.reactions or parent_id in self.threads
+        event_channel = found or any(parent_id in d for d in (self.reactions, self.threads, self.forwards))
         return self.get_channel(parent_id) if event_channel else None
 
     async def on_message(self, message: discord.Message) -> None:
         channel_id = message.channel.id
         for mapping in self.by_channel.get(channel_id, []):
             mapping.on_message(message)
+        if channel_id in self.forwards:
+            self.forwards[channel_id].track(message)
         reactions = self.reactions.get(channel_id)
         # Claimed before any await: opening the thread sends an edit event, which would otherwise take them.
         emotes = reactions.claim(message) if reactions else []
@@ -153,6 +166,8 @@ class ToadBot(discord.Client):
             mapping.forget(message_ids, channel_id)
         if channel_id in self.reactions:
             self.reactions[channel_id].forget(message_ids)
+        if channel_id in self.forwards:
+            self.forwards[channel_id].forget(message_ids)
 
     async def on_guild_emojis_update(self, guild: discord.Guild, before, after) -> None:
         for mapping in self.mappings:

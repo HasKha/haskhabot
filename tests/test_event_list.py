@@ -265,6 +265,27 @@ def test_forget_routes_by_channel():
     assert [x.id for x in m.list_messages] == [8] and m.dirty.is_set()
 
 
+def test_a_post_deleted_during_a_rescan_isnt_listed():
+    """A page of history fetched before a post was deleted can arrive after the delete event."""
+    full = dict(view_channel=True, read_message_history=True, send_messages=True, embed_links=True)
+    channels = {1: FakeChannel("scheduling", **full), 2: FakeChannel("upcoming", **full)}
+    m = mapping(NS(get_channel=channels.get, user=NS(id=99)))
+
+    async def source_history(limit=None):
+        m.forget({11}, 1)  # the delete event, handled while the page holding 11 was on its way
+        for mid in (10, 11):
+            yield msg("Raid <t:1790000000:F>", mid=mid)
+
+    async def list_history(limit=None, oldest_first=False):
+        for message in ():
+            yield message
+
+    channels[1].history, channels[2].history = source_history, list_history
+    asyncio.run(m.rescan())
+    assert set(m.entries) == {10}
+    assert m.deleted_while_scanning is None  # only remembered during a scan
+
+
 # --- access monitoring ---
 
 def test_check_channels_reports_missing_permissions():

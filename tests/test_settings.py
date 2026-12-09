@@ -38,17 +38,20 @@ def test_valid_file(load):
         {"id": 3, "list_in": [4]},
         {"id": 5, "signup_reactions": True, "threads": False},
         {"id": 6, "threads": True},
+        {"id": 7, "delete_past_forwards": True},
     ])
     assert channels == (
         ChannelConfig(1, "scheduling", (2, 4), signup_reactions=True, threads=True),
         ChannelConfig(3, list_in=(4,)),
         ChannelConfig(5, signup_reactions=True),
         ChannelConfig(6, threads=True),
+        ChannelConfig(7, delete_past_forwards=True),
     )
     config = Config("x", channels)
     assert config.lists() == {2: (1,), 4: (1, 3)}  # a source can feed several lists, a list collect several sources
     assert config.channels_with("signup_reactions") == (1, 5)
     assert config.channels_with("threads") == (1, 6)
+    assert config.channels_with("delete_past_forwards") == (7,)
 
 
 @pytest.mark.parametrize("data, message", [
@@ -74,6 +77,7 @@ def test_invalid_combinations(load, data, message):
     ([{"id": 1, "list_in": ["2"]}], '"list_in" must be a list of integer'),
     ([{"id": 1, "threads": "yes"}], '"threads" must be true or false'),
     ([{"id": 1, "signup_reactions": 1}], '"signup_reactions" must be true or false'),
+    ([{"id": 1, "delete_past_forwards": "yes"}], '"delete_past_forwards" must be true or false'),
     ([{"id": 1, "name": 5, "threads": True}], '"name" must be text'),
 ])
 def test_invalid_entries(load, data, message):

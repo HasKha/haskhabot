@@ -139,7 +139,7 @@ def test_a_failing_command_sync_does_not_stop_startup():
         try:
             await client.setup_hook()
         finally:
-            for task in [*client.updaters, client.watcher]:
+            for task in [*client.updaters, *client.deleters, client.watcher]:
                 task.cancel()
 
     asyncio.run(run())

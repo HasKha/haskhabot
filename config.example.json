@@ -1,7 +1,7 @@
 {
   "channels": [
     {"id": 111111111111111111, "name": "scheduling", "list_in": [222222222222222222, 444444444444444444],
-     "signup_reactions": true, "threads": true},
+     "signup_reactions": true, "threads": true, "delete_past_forwards": true},
     {"id": 333333333333333333, "name": "partner-events", "list_in": [444444444444444444]},
     {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true}
   ],

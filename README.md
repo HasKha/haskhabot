@@ -12,6 +12,7 @@ below work on those.
 | [Event list](#event-list) | Keeps a sorted list of upcoming events (posts with a Discord timestamp) in another channel. |
 | [Event threads](#event-threads) | Opens a thread on each new event post, with the poster and everyone who reacts added to it. |
 | [Signup reactions](#signup-reactions) | Reacts to each new event post with the emotes in it, so people can click one to sign up for that role. |
+| [Past forwards](#past-forwards) | Deletes forwarded event posts 2 hours after the event starts. |
 | [`/listsignups`](#listsignups) | In an event's thread: who signed up for each role. |
 | [`/pingchosen`](#pingchosen) | In an event's thread: pings the people the host chose for each role. |
 | [`/remind`](#remind) | In an event's thread: does the same some minutes before the event starts. |
@@ -26,7 +27,7 @@ Setup: [create the bot in Discord](#create-the-bot-in-discord), [configure it](#
 ### Event list
 
 Turned on with `"list_in"`. Watches source channels for event posts and keeps a sorted list of them in a
-list channel: time · author · first lines · link. Events drop off the list 4 hours after they start
+list channel: time · author · first lines · link. Events drop off the list 2 hours after they start
 (configurable). A source can feed several lists and a list can collect several sources. The bot edits its
 own list messages in place.
 
@@ -78,6 +79,23 @@ before the bot started: the first edit the bot sees of such a post only records 
 This needs the **Add Reactions** permission in each of these channels. Without it the bot logs one warning,
 doesn't react, and keeps the list and the commands working; it notices within a minute when the
 permission is granted.
+
+### Past forwards
+
+Turned on with `"delete_past_forwards"`, in any channel, listed or not. A forwarded event post there is
+deleted 2 hours after the event starts (its earliest timestamp, as in the [event list](#event-list)), so
+the channel keeps only the forwards still worth reading. A forward of an event that started over 2 hours
+earlier is deleted as soon as it's posted.
+
+Only forwards with a timestamp are deleted: the channel's own posts, "on fill" forwards (no start time to
+count from) and forwards that aren't event posts stay. On startup the bot scans the channel (up to
+`HISTORY_LIMIT` messages) and deletes the forwards whose time passed while it was off. A deleted forward
+also leaves the event list then: with the default `KEEP_AFTER_START_HOURS` of 2, that's when the list drops it
+anyway. A longer setting doesn't keep deleted forwards listed.
+
+This needs the **Manage Messages** permission in each of these channels (to delete other people's posts).
+Without it the bot logs one warning, deletes nothing, and keeps everything else working; it notices within a
+minute when it's granted, and deletes what's due then.
 
 ### Commands
 
@@ -163,11 +181,11 @@ answer pats in list channels (it would mistake its answer for part of the list),
    - Enable **Message Content Intent** (required to read the posts).
    - Optionally turn off **Public Bot** so only you can invite it.
 3. **OAuth2** tab → copy the **Client ID**, then open this URL (replace `CLIENT_ID`) and pick your server:
-   `https://discord.com/oauth2/authorize?client_id=CLIENT_ID&scope=bot%20applications.commands&permissions=309237730368`
-   (View Channels, Send Messages, Embed Links, Read Message History, Add Reactions, Create Public Threads,
-   Send Messages in Threads.)
-   Already invited the bot? Open the new URL again to re-invite it: the slash commands, the reactions and
-   the threads need the extra scope and permissions. The commands register when the bot starts and should show
+   `https://discord.com/oauth2/authorize?client_id=CLIENT_ID&scope=bot%20applications.commands&permissions=309237738560`
+   (View Channels, Send Messages, Manage Messages, Embed Links, Read Message History, Add Reactions,
+   Create Public Threads, Send Messages in Threads.)
+   Already invited the bot? Open the new URL again to re-invite it: the slash commands, the reactions,
+   the threads and deleting past forwards need the extra scope and permissions. The commands register when the bot starts and should show
    up right away; if they don't, reload Discord (Ctrl+R) and check the bot's log for "Couldn't register".
 4. In Discord: **User Settings → Advanced → Developer Mode** on, then right-click each channel →
    **Copy Channel ID** for each channel you'll put in `config.json`.
@@ -185,7 +203,7 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
 {
   "channels": [
     {"id": 111111111111111111, "name": "scheduling", "list_in": [222222222222222222, 444444444444444444],
-     "signup_reactions": true, "threads": true},
+     "signup_reactions": true, "threads": true, "delete_past_forwards": true},
     {"id": 333333333333333333, "name": "partner-events", "list_in": [444444444444444444]},
     {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true}
   ],
@@ -200,9 +218,10 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
 | `list_in` | List channels to list this channel's event posts in ([Event list](#event-list)). |
 | `signup_reactions` | `true` to react to event posts with their emotes ([Signup reactions](#signup-reactions)). |
 | `threads` | `true` to open a thread on each event post ([Event threads](#event-threads)). |
+| `delete_past_forwards` | `true` to delete forwarded event posts 2 hours after they start ([Past forwards](#past-forwards)). |
 
 Every channel feature is off unless the entry turns it on, and an entry must turn at least one on. Above,
-`scheduling` is listed in two lists and gets reactions and threads; `partner-events` is only listed, in the
+`scheduling` is listed in two lists, gets reactions and threads, and has its past forwards deleted; `partner-events` is only listed, in the
 second list, which combines both channels; `fills` isn't listed anywhere but gets reactions and threads.
 
 List channels don't get an entry of their own (the bot would act on its own list posts), and each channel
@@ -230,7 +249,7 @@ are looked up in the working directory: run the bot from the folder that holds t
 | `CONFIG_FILE` | Path to the config file (default: `config.json`) |
 | `PREVIEW_LINES` | Lines of each post shown in the list (default 3) |
 | `HISTORY_LIMIT` | Messages to scan on startup (default: whole channel) |
-| `KEEP_AFTER_START_HOURS` | How long an event stays listed after it starts (default 4) |
+| `KEEP_AFTER_START_HOURS` | How long an event stays listed after it starts (default 2) |
 
 ## Run
 
@@ -272,6 +291,7 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 | Event list | `events.py` (reading a post into an entry, rendering the list), `mapping.py` (one list channel and its sources: scanning, syncing, permission checks) | `test_event_list.py` |
 | Event threads | `threads.py` (opening a thread on a new event post, adding the people who react) | `test_threads.py` |
 | Signup reactions, `/listsignups` | `signups.py` (signup emotes, reacting, the tally) | `test_signups.py` |
+| Past forwards | `forwards.py` (forwards waiting for their time, deleting them) | `test_forwards.py` |
 | `/pingchosen` | `chosen.py` (who the host chose, read from the post) | `test_chosen.py` |
 | `/remind`, `/remindme` | `reminders.py` (pending reminders and when they fire) | `test_reminders.py` |
 | Pats | `pats.py` (answering a pat on the bot's messages) | `test_pats.py` |

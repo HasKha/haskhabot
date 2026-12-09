@@ -38,6 +38,10 @@ class Mapping:
         self.lock = asyncio.Lock()
         self.dirty = asyncio.Event()
         self.last_problems: list[str] = []
+        # During a rescan, the posts deleted since it began. A page of history can be fetched before a post was
+        # deleted and arrive after the delete event, which would list the post again until it expired; deleting
+        # past forwards (forwards.py) does it right as the startup scans run.
+        self.deleted_while_scanning: set[int] | None = None
 
     def check_channels(self) -> list[str]:
         """Return what's stopping this list from working, or an empty list if nothing is."""
@@ -92,9 +96,14 @@ class Mapping:
                 m async for m in target.history(limit=100, oldest_first=True) if m.author == self.client.user
             ]
             self.entries.clear()
-            for source in sources:
-                async for message in source.history(limit=self.config.history_limit):
-                    self.ingest(message)  # existing posts are listed but never get reactions
+            self.deleted_while_scanning = set()
+            try:
+                for source in sources:
+                    async for message in source.history(limit=self.config.history_limit):
+                        if message.id not in self.deleted_while_scanning:
+                            self.ingest(message)  # existing posts are listed but never get reactions
+            finally:
+                self.deleted_while_scanning = None
             self.target = target
         log.info("Watching %s, list in #%s: found %d timestamped posts",
                  ", ".join(f"#{s.name}" for s in sources), target.name, len(self.entries))
@@ -116,6 +125,8 @@ class Mapping:
 
     def forget(self, message_ids: set[int], channel_id: int) -> None:
         if channel_id in self.source_ids:
+            if self.deleted_while_scanning is not None:
+                self.deleted_while_scanning |= message_ids
             removed = [self.entries.pop(i) for i in message_ids if i in self.entries]
         elif channel_id == self.list_id:
             # Someone deleted one of our list messages; the next sync recreates it.

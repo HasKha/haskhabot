@@ -17,7 +17,8 @@ from .pats import emote_keys
 
 CONFIG_KEYS = ("channels", "pat_emotes")
 DEFAULT_PAT_EMOTES = ("ToadPat",)
-FEATURE_KEYS = ("list_in", "signup_reactions", "threads")  # each turns a feature on in the channel
+# Each turns a feature on in the channel.
+FEATURE_KEYS = ("list_in", "signup_reactions", "threads", "delete_past_forwards")
 CHANNEL_KEYS = ("id", "name", *FEATURE_KEYS)
 OLD_KEYS = ("mappings", "reaction_channels")  # the format before "channels"
 
@@ -31,6 +32,7 @@ class ChannelConfig:
     list_in: tuple[int, ...] = ()  # list channels this channel's event posts are listed in
     signup_reactions: bool = False
     threads: bool = False
+    delete_past_forwards: bool = False
 
 
 def check_keys(where: str, item: dict, allowed: tuple[str, ...]) -> None:
@@ -55,12 +57,12 @@ def read_channel(where: str, item) -> ChannelConfig:
         raise ValueError(f'{where}: "list_in" must be a list of integer channel IDs (no quotes)')
     if len(set(list_in)) < len(list_in):
         raise ValueError(f'{where}: "list_in" names a channel more than once')
-    for key in ("signup_reactions", "threads"):
+    for key in ("signup_reactions", "threads", "delete_past_forwards"):
         if type(item.get(key, False)) is not bool:
             raise ValueError(f'{where}: "{key}" must be true or false')
     channel = ChannelConfig(item["id"], name, tuple(list_in), item.get("signup_reactions", False),
-                            item.get("threads", False))
-    if not (channel.list_in or channel.signup_reactions or channel.threads):
+                            item.get("threads", False), item.get("delete_past_forwards", False))
+    if not (channel.list_in or channel.signup_reactions or channel.threads or channel.delete_past_forwards):
         raise ValueError(f"{where} turns nothing on: give it {', '.join(map(json.dumps, FEATURE_KEYS))}")
     return channel
 
@@ -125,7 +127,7 @@ class Config:
     channels: tuple[ChannelConfig, ...]
     preview_lines: int = 3
     history_limit: int | None = None
-    keep_seconds: float = 4 * 3600  # how long an event stays listed after it starts
+    keep_seconds: float = 2 * 3600  # how long an event stays listed after it starts
     pat_emotes: tuple[str, ...] = DEFAULT_PAT_EMOTES  # reacting with one to a bot message gets a happy noise back
 
     def lists(self) -> dict[int, tuple[int, ...]]:
@@ -137,7 +139,8 @@ class Config:
         return {list_id: tuple(sources) for list_id, sources in lists.items()}
 
     def channels_with(self, feature: str) -> tuple[int, ...]:
-        """The channels where a feature ("signup_reactions" or "threads") is on, in config order."""
+        """The channels where a feature ("signup_reactions", "threads" or "delete_past_forwards") is on, in config
+        order."""
         return tuple(c.id for c in self.channels if getattr(c, feature))
 
 
@@ -156,6 +159,6 @@ def load_config() -> Config:
         channels=file.channels,
         preview_lines=int(os.getenv("PREVIEW_LINES", "3")),
         history_limit=int(history) if history else None,
-        keep_seconds=float(os.getenv("KEEP_AFTER_START_HOURS", "4")) * 3600,
+        keep_seconds=float(os.getenv("KEEP_AFTER_START_HOURS", "2")) * 3600,
         pat_emotes=file.pat_emotes,
     )
