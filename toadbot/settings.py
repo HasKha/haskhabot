@@ -11,13 +11,15 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
 
 from .pats import emote_keys
 
-CONFIG_KEYS = ("channels", "pat_emotes")
+CONFIG_KEYS = ("channels", "pat_emotes", "timezone")
 DEFAULT_PAT_EMOTES = ("ToadPat",)
+DEFAULT_TIMEZONE = ZoneInfo("America/Los_Angeles")  # the US west coast
 # Each turns a feature on in the channel.
 FEATURE_KEYS = ("list_in", "signup_reactions", "threads", "delete_past_forwards", "close_past_threads")
 # Features given as hours after the event starts, and the hours `true` stands for. Two hours is when the event list
@@ -99,12 +101,25 @@ def read_pat_emotes(where: str, items) -> tuple[str, ...]:
     return tuple(items)
 
 
+def read_timezone(where: str, name) -> ZoneInfo:
+    """The "timezone" setting: an IANA name, like "America/Los_Angeles". Raises ValueError if it isn't one."""
+    example = 'like "America/Los_Angeles", "Europe/London" or "UTC"'
+    if not isinstance(name, str):
+        raise ValueError(f'{where}: "timezone" must be a time zone name in quotes, {example}')
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):  # ValueError: not even shaped like a name, e.g. "" or "/etc"
+        raise ValueError(f'{where}: "timezone" {json.dumps(name)} isn\'t a known time zone: give one {example}. The '
+                         'names are listed at https://en.wikipedia.org/wiki/List_of_tz_database_time_zones') from None
+
+
 @dataclass(frozen=True)
 class ConfigFile:
     """What config.json holds."""
 
     channels: tuple[ChannelConfig, ...]
     pat_emotes: tuple[str, ...] = DEFAULT_PAT_EMOTES
+    timezone: ZoneInfo = DEFAULT_TIMEZONE
 
 
 def read_config_file(path: Path) -> ConfigFile:
@@ -139,7 +154,8 @@ def read_config_file(path: Path) -> ConfigFile:
     if both:
         raise ValueError("A list channel (in some \"list_in\") can't have an entry of its own: "
                          + ", ".join(map(str, both)))
-    return ConfigFile(channels, read_pat_emotes(str(path), raw.get("pat_emotes", list(DEFAULT_PAT_EMOTES))))
+    return ConfigFile(channels, read_pat_emotes(str(path), raw.get("pat_emotes", list(DEFAULT_PAT_EMOTES))),
+                      read_timezone(str(path), raw["timezone"]) if "timezone" in raw else DEFAULT_TIMEZONE)
 
 
 @dataclass(frozen=True)
@@ -150,6 +166,7 @@ class Config:
     history_limit: int | None = None
     keep_seconds: float = 2 * 3600  # how long an event stays listed after it starts
     pat_emotes: tuple[str, ...] = DEFAULT_PAT_EMOTES  # reacting with one to a bot message gets a happy noise back
+    timezone: ZoneInfo = DEFAULT_TIMEZONE  # for the dates in thread names
 
     def lists(self) -> dict[int, tuple[int, ...]]:
         """List channel -> the source channels it collects, in the order they appear in the config."""
@@ -185,4 +202,5 @@ def load_config() -> Config:
         history_limit=int(history) if history else None,
         keep_seconds=float(os.getenv("KEEP_AFTER_START_HOURS", "2")) * 3600,
         pat_emotes=file.pat_emotes,
+        timezone=file.timezone,
     )

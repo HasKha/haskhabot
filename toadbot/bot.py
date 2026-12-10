@@ -61,7 +61,8 @@ class ToadBot(discord.Client):
             for channel_id in (*m.source_ids, m.list_id):
                 self.by_channel.setdefault(channel_id, []).append(m)
         closing = self.config.hours("close_past_threads")
-        self.threads = {i: ThreadChannel(self, i, closing.get(i)) for i in self.config.channels_with("threads")}
+        self.threads = {i: ThreadChannel(self, i, self.config.timezone, closing.get(i))
+                        for i in self.config.channels_with("threads")}
         self.reactions = {i: ReactionChannel(self, i) for i in self.config.channels_with("signup_reactions")}
         self.forwards = {i: ForwardCleanup(self, i, hours, self.config.history_limit)
                          for i, hours in self.config.hours("delete_past_forwards").items()}

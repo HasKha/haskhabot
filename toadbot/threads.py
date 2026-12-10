@@ -10,6 +10,7 @@ Where past threads are closed too (closing.py), reacting after the event doesn't
 from __future__ import annotations
 
 import collections
+import datetime
 import logging
 import re
 import time
@@ -30,22 +31,39 @@ CUSTOM_EMOTE_NAME_RE = re.compile(r"<a?:(\w+):\d+>")
 MENTION_MARKUP_RE = re.compile(r"<(?:@[!&]?|#)\d+>")
 MARKDOWN_RE = re.compile(r"[*_~`|]")
 TRIM = " \t-–—·|:,"
+DATE_SEPARATOR = " | "
 NO_THREAD_MEMORY = 1000  # posts known to have no thread, so reactions to chat messages cost one lookup each
 
 
-def thread_name(text: str) -> str:
-    """The thread's name: the post's first line that says something, as plain text (thread names show markup raw).
+def thread_name(text: str, zone: datetime.tzinfo) -> str:
+    """The thread's name: the post's first line that says something, as plain text (thread names show markup raw),
+    then the event's date, e.g. "Raid night | Fri Dec 12".
 
-    Timestamps and mentions are dropped, custom emotes become :name:, and markdown symbols go.
+    Timestamps and mentions are dropped, custom emotes become :name:, and markdown symbols go. The date is the
+    earliest timestamp's (as in the list, "<start> - <end>" goes by the start) in `zone`; a post with none (an
+    "on fill" post) gets no date.
     """
+    stamps = [int(s) for s in TIMESTAMP_RE.findall(text)]
+    suffix = DATE_SEPARATOR + event_date(min(stamps), zone) if stamps else ""
+    title = DEFAULT_THREAD_NAME
     for line in make_preview(text, max_lines=10, width=1000).splitlines():
         line = TIMESTAMP_RE.sub("", line)
         line = MENTION_MARKUP_RE.sub("", line)
         line = CUSTOM_EMOTE_NAME_RE.sub(r":\1:", line)
         line = " ".join(MARKDOWN_RE.sub("", line).split()).strip(TRIM)
         if line:
-            return line if len(line) <= THREAD_NAME_LIMIT else line[: THREAD_NAME_LIMIT - 1] + "…"
-    return DEFAULT_THREAD_NAME
+            title = line
+            break
+    room = THREAD_NAME_LIMIT - len(suffix)  # the date is kept whole: the title is cut to make room
+    if len(title) > room:
+        title = title[: room - 1] + "…"
+    return title + suffix
+
+
+def event_date(timestamp: int, zone: datetime.tzinfo) -> str:
+    """'Fri Dec 12': the day in `zone`, with no zero padding."""
+    when = datetime.datetime.fromtimestamp(timestamp, zone)
+    return f"{when:%a %b} {when.day}"
 
 
 def opens_thread(message: discord.Message) -> bool:
@@ -56,9 +74,11 @@ def opens_thread(message: discord.Message) -> bool:
 class ThreadChannel:
     """Event threads in one channel. One per channel, however many lists it feeds."""
 
-    def __init__(self, client: discord.Client, channel_id: int, close_after_hours: float | None = None):
+    def __init__(self, client: discord.Client, channel_id: int, zone: datetime.tzinfo,
+                 close_after_hours: float | None = None):
         self.client = client
         self.channel_id = channel_id
+        self.zone = zone  # "timezone" in config.json, for the date in thread names
         self.close_after_hours = close_after_hours  # "close_past_threads" in this channel, None when off
         self.label = str(channel_id)
         self.state = "ok"  # last known state: "ok", "no permission" or "not found"
@@ -100,7 +120,7 @@ class ThreadChannel:
         if not opens_thread(message) or not self.check():
             return
         try:
-            thread = await message.create_thread(name=thread_name(message_text(message)),
+            thread = await message.create_thread(name=thread_name(message_text(message), self.zone),
                                                  auto_archive_duration=AUTO_ARCHIVE_MINUTES)
         except discord.HTTPException as e:  # e.g. someone, or another bot, opened one first
             log.warning("[%s] Couldn't open a thread on %s: %s", self.label, message.jump_url, e)

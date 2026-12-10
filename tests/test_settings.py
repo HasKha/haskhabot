@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -149,11 +150,12 @@ def test_load_config_reads_from_the_working_directory(tmp_path, monkeypatch):
 
 def test_config_file_env_var_picks_the_file(tmp_path, monkeypatch):
     other = tmp_path / "elsewhere.json"
-    other.write_text(json.dumps({"channels": [{"id": 3, "threads": True}]}), encoding="utf-8")
+    other.write_text(json.dumps({"channels": [{"id": 3, "threads": True}], "timezone": "UTC"}), encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DISCORD_TOKEN", "abc")
     monkeypatch.setenv("CONFIG_FILE", str(other))
-    assert load_config().channels == (ChannelConfig(3, threads=True),)
+    loaded = load_config()
+    assert loaded.channels == (ChannelConfig(3, threads=True),) and loaded.timezone == ZoneInfo("UTC")
 
 
 def test_example_config_is_valid():
@@ -188,3 +190,33 @@ def test_pat_emotes_are_read(tmp_path, emotes):
 def test_invalid_pat_emotes(tmp_path, emotes, message):
     with pytest.raises(ValueError, match=message):
         read_pats(tmp_path, {"pat_emotes": emotes})
+
+
+# --- timezone ---
+
+def read_zone(tmp_path, data):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"channels": [SOURCE], **data}), encoding="utf-8")
+    return read_config_file(path).timezone
+
+
+def test_timezone_defaults_to_the_us_west_coast(tmp_path):
+    assert read_zone(tmp_path, {}) == ZoneInfo("America/Los_Angeles")
+
+
+@pytest.mark.parametrize("name", ["Europe/Rome", "UTC", "America/New_York"])
+def test_timezone_is_read(tmp_path, name):
+    assert read_zone(tmp_path, {"timezone": name}) == ZoneInfo(name)
+
+
+@pytest.mark.parametrize("name, message", [
+    (-8, "must be a time zone name in quotes"),
+    (None, "must be a time zone name in quotes"),
+    ("PST8", '"PST8" isn.t a known time zone'),
+    ("Pacific", "isn't a known time zone"),
+    ("", "isn't a known time zone"),
+    ("../etc/passwd", "isn't a known time zone"),
+])
+def test_invalid_timezone(tmp_path, name, message):
+    with pytest.raises(ValueError, match=message):
+        read_zone(tmp_path, {"timezone": name})

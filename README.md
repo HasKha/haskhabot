@@ -53,11 +53,12 @@ in one of its sources), the bot logs it and keeps retrying while the other lists
 ### Event threads
 
 Turned on with `"threads"`, in any channel, listed or not. When an event post is sent there, the bot opens
-a thread on it,
-named after the post's first line, and adds whoever posted it. Forwards don't get a thread, nor do posts
-that existed before the bot started or that only become event posts when edited. If the poster is a bot
-(an event bot), the thread is opened but nobody is added. The thread archives after a week without
-activity, Discord's longest.
+a thread on it, named after the post's first line and the event's date, e.g. "Raid night | Fri Dec 12",
+and adds whoever posted it. The date is in the [`"timezone"`](#configuration) setting's time zone, the US west
+coast's by default; an "on fill" post with no timestamp gets no date, and changing the setting doesn't rename
+existing threads. Forwards don't get a thread, nor do posts that existed before the bot started or that only
+become event posts when edited. If the poster is a bot (an event bot), the thread is opened but nobody is
+added. The thread archives after a week without activity, Discord's longest.
 
 When someone reacts to an event post in that channel that has a thread, with any emote, the bot adds them
 to the thread, whoever opened it. A thread archived for inactivity is reopened to add them, unless the channel
@@ -228,7 +229,8 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
     {"id": 333333333333333333, "name": "partner-events", "list_in": [444444444444444444]},
     {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true}
   ],
-  "pat_emotes": ["ToadPat", ":thumbsup:"]
+  "pat_emotes": ["ToadPat", ":thumbsup:"],
+  "timezone": "America/Los_Angeles"
 }
 ```
 
@@ -257,6 +259,7 @@ Next to `channels`, settings for the whole bot, all optional:
 | Key | |
 |---|---|
 | `pat_emotes` | Emotes that get a happy noise when reacted on the bot's messages ([Pats](#pats)). Default `["ToadPat"]`; `[]` turns it off. |
+| `timezone` | The time zone of the dates in thread names ([Event threads](#event-threads)), by its [tz database name](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), like `"Europe/London"` or `"UTC"`. Default `"America/Los_Angeles"` (US west coast). |
 
 Upgrading from the old format with `"mappings"` and `"reaction_channels"`: the bot refuses it with an error.
 Give each source channel an entry whose `list_in` holds the lists its pairs pointed to, with

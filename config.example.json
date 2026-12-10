@@ -5,5 +5,6 @@
     {"id": 333333333333333333, "name": "partner-events", "list_in": [444444444444444444]},
     {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true}
   ],
-  "pat_emotes": ["ToadPat", ":thumbsup:"]
+  "pat_emotes": ["ToadPat", ":thumbsup:"],
+  "timezone": "America/Los_Angeles"
 }

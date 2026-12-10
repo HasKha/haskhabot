@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from types import SimpleNamespace as NS
+from zoneinfo import ZoneInfo
 
 import discord
 from conftest import (
@@ -21,12 +22,38 @@ AFTER_CLOSING = START + HOURS_DEFAULTS["close_past_threads"] * 3600 + 1  # just 
 
 # --- naming ---
 
-def test_thread_name_is_the_first_line_as_plain_text():
-    assert thread_name(f"## **Raid** <t:1790000000:F> {CUSTOM} with <@1>\n{SHIELD} tank") == "Raid :tank: with"
-    assert thread_name("<t:1790000000:F>\n<@&5>\n__Dungeon__ - ") == "Dungeon"  # skips lines with nothing to say
-    assert thread_name("<t:1790000000:F>") == DEFAULT_THREAD_NAME
-    long = thread_name("x" * 500)
-    assert len(long) == THREAD_NAME_LIMIT and long.endswith("…")
+PACIFIC = ZoneInfo("America/Los_Angeles")  # the default "timezone"
+
+
+def name(text, zone=PACIFIC):
+    return thread_name(text, zone)
+
+
+def test_thread_name_is_the_first_line_as_plain_text_then_the_date():
+    assert name(f"## **Raid** <t:1790000000:F> {CUSTOM} with <@1>\n{SHIELD} tank") == "Raid :tank: with | Mon Sep 21"
+    assert name("<t:1790000000:F>\n<@&5>\n__Dungeon__ - ") == "Dungeon | Mon Sep 21"  # skips empty lines
+    assert name("<t:1790000000:F> for 2 hours.\n\nRaid night") == "for 2 hours. | Mon Sep 21"
+    assert name("<t:1790000000:F>") == f"{DEFAULT_THREAD_NAME} | Mon Sep 21"
+    assert name("Raid on fill") == "Raid on fill"  # no timestamp, no date
+    long = name("x" * 500 + " <t:1790000000>")
+    assert len(long) == THREAD_NAME_LIMIT and long.endswith("… | Mon Sep 21")  # the title is cut, not the date
+
+
+def test_thread_date_is_the_start_on_the_us_west_coast():
+    # 2026-12-12 07:30 UTC is still the 11th in Pacific Standard Time (UTC-8), 08:30 UTC is the 12th.
+    assert name("Raid <t:1797060600>") == "Raid | Fri Dec 11"
+    assert name("Raid <t:1797064200>") == "Raid | Sat Dec 12"
+    # In July it's Pacific Daylight Time (UTC-7): 06:30 UTC on the 4th is still the 3rd, 07:30 UTC is the 4th.
+    assert name("Raid <t:1783146600>") == "Raid | Fri Jul 3"
+    assert name("Raid <t:1783150200>") == "Raid | Sat Jul 4"
+    # "<start> - <end>" goes by the start, whichever comes first in the post.
+    assert name("Raid until <t:1797064200> from <t:1797060600>") == "Raid until from | Fri Dec 11"
+
+
+def test_thread_date_is_in_the_configured_timezone():
+    # 2026-12-12 07:30 UTC: the 11th in California, the 12th in Rome (UTC+1) and in UTC.
+    assert name("Raid <t:1797060600>", ZoneInfo("Europe/Rome")) == "Raid | Sat Dec 12"
+    assert name("Raid <t:1797060600>", ZoneInfo("UTC")) == "Raid | Sat Dec 12"
 
 
 # --- opening a thread on a new event post ---
@@ -36,9 +63,17 @@ def test_new_event_post_gets_a_thread_with_its_poster_added():
     post = fake_message(f"Raid night <t:1790000000:F>\n{SHIELD}", mid=5)
     send(client, post)
     thread, = post.threads
-    assert thread.name == "Raid night" and thread.auto_archive_duration == AUTO_ARCHIVE_MINUTES
+    assert thread.name == "Raid night | Mon Sep 21" and thread.auto_archive_duration == AUTO_ARCHIVE_MINUTES
     assert thread.added == [7]
     assert post.calls == [SHIELD]  # signup reactions still added
+
+
+def test_the_thread_date_uses_the_configured_timezone():
+    client, _ = client_for((1, 2), timezone=ZoneInfo("Europe/Rome"))
+    post = fake_message("Raid night <t:1797060600:F>", mid=5)  # 2026-12-12 07:30 UTC, still the 11th in California
+    send(client, post)
+    thread, = post.threads
+    assert thread.name == "Raid night | Sat Dec 12"
 
 
 def test_the_edit_from_opening_a_thread_doesnt_take_the_signup_reactions():
