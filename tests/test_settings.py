@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from toadbot import settings
 from toadbot.settings import ChannelConfig, Config, load_config, read_config_file
 
 SOURCE = {"id": 1, "list_in": [2]}
@@ -220,3 +221,23 @@ def test_timezone_is_read(tmp_path, name):
 def test_invalid_timezone(tmp_path, name, message):
     with pytest.raises(ValueError, match=message):
         read_zone(tmp_path, {"timezone": name})
+
+
+@pytest.mark.parametrize("error", [IsADirectoryError, PermissionError])
+def test_a_region_is_not_a_timezone_on_older_pythons(tmp_path, monkeypatch, error):
+    """Before 3.12, ZoneInfo("Pacific") raises the OS's error for opening a folder of zones."""
+    def zone_info(name):
+        raise error(name)
+    monkeypatch.setattr(settings, "ZoneInfo", zone_info)
+    with pytest.raises(ValueError, match='"Pacific" isn.t a known time zone'):
+        read_zone(tmp_path, {"timezone": "Pacific"})
+
+
+@pytest.mark.parametrize("data", [{}, {"timezone": "Europe/Rome"}])
+def test_no_time_zone_data_says_so(tmp_path, monkeypatch, data):
+    def zone_info(name):
+        raise settings.ZoneInfoNotFoundError(name)
+    monkeypatch.setattr(settings, "ZoneInfo", zone_info)
+    monkeypatch.setattr(settings, "available_timezones", set)
+    with pytest.raises(ValueError, match="no time zone data .* pip install -r requirements.txt"):
+        read_zone(tmp_path, data)

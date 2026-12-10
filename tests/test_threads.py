@@ -26,7 +26,7 @@ PACIFIC = ZoneInfo("America/Los_Angeles")  # the default "timezone"
 
 
 def name(text, zone=PACIFIC):
-    return thread_name(text, zone)
+    return thread_name(fake_message(text), zone)  # posted 2026-10-04
 
 
 def test_thread_name_is_the_first_line_as_plain_text_then_the_date():
@@ -48,6 +48,17 @@ def test_thread_date_is_the_start_on_the_us_west_coast():
     assert name("Raid <t:1783150200>") == "Raid | Sat Jul 4"
     # "<start> - <end>" goes by the start, whichever comes first in the post.
     assert name("Raid until <t:1797064200> from <t:1797060600>") == "Raid until from | Fri Dec 11"
+
+
+def test_thread_date_is_the_one_the_list_shows():
+    # An "on fill" post is listed as on fill unless a timestamp comes before it was posted (2026-10-04).
+    assert name("Raid on fill, signups close <t:1797060600>") == "Raid on fill, signups close"
+    assert name("Raid on fill, or <t:1790000000>") == "Raid on fill, or | Mon Sep 21"
+
+
+def test_a_timestamp_python_cant_place_gets_no_date():
+    assert name("Raid <t:999999999999>") == "Raid"  # past the year 9999, still a timestamp to Discord
+    assert name("Raid <t:100000000000000000000>") == "Raid"
 
 
 def test_thread_date_is_in_the_configured_timezone():
@@ -74,6 +85,14 @@ def test_the_thread_date_uses_the_configured_timezone():
     send(client, post)
     thread, = post.threads
     assert thread.name == "Raid night | Sat Dec 12"
+
+
+def test_a_post_with_a_far_off_timestamp_still_gets_its_thread_and_reactions():
+    client, _ = client_for((1, 2))
+    post = fake_message(f"Raid night <t:999999999999:F>\n{SHIELD}", mid=5)
+    send(client, post)
+    thread, = post.threads
+    assert thread.name == "Raid night" and post.calls == [SHIELD]
 
 
 def test_the_edit_from_opening_a_thread_doesnt_take_the_signup_reactions():

@@ -5,13 +5,14 @@ Relative paths, including the defaults, are relative to the working directory.
 
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from dotenv import load_dotenv
 
@@ -19,7 +20,9 @@ from .pats import emote_keys
 
 CONFIG_KEYS = ("channels", "pat_emotes", "timezone")
 DEFAULT_PAT_EMOTES = ("ToadPat",)
-DEFAULT_TIMEZONE = ZoneInfo("America/Los_Angeles")  # the US west coast
+# The US west coast. A name, looked up when config.json is read: looking it up on import would crash with a
+# traceback where there is no time zone data (Windows without the tzdata package) instead of saying so.
+DEFAULT_TIMEZONE = "America/Los_Angeles"
 # Each turns a feature on in the channel.
 FEATURE_KEYS = ("list_in", "signup_reactions", "threads", "delete_past_forwards", "close_past_threads")
 # Features given as hours after the event starts, and the hours `true` stands for. Two hours is when the event list
@@ -108,7 +111,13 @@ def read_timezone(where: str, name) -> ZoneInfo:
         raise ValueError(f'{where}: "timezone" must be a time zone name in quotes, {example}')
     try:
         return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError):  # ValueError: not even shaped like a name, e.g. "" or "/etc"
+    # ValueError: not even shaped like a name, e.g. "" or "/etc". OSError: a region like "Pacific", which is a folder
+    # of zones; Python before 3.12 lets that through (IsADirectoryError, PermissionError on Windows).
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        if not available_timezones():
+            raise ValueError(f'{where}: there is no time zone data on this system to look up "timezone" '
+                             f'{json.dumps(name)} in: install it with pip install -r requirements.txt (the tzdata '
+                             'package)') from None
         raise ValueError(f'{where}: "timezone" {json.dumps(name)} isn\'t a known time zone: give one {example}. The '
                          'names are listed at https://en.wikipedia.org/wiki/List_of_tz_database_time_zones') from None
 
@@ -119,7 +128,7 @@ class ConfigFile:
 
     channels: tuple[ChannelConfig, ...]
     pat_emotes: tuple[str, ...] = DEFAULT_PAT_EMOTES
-    timezone: ZoneInfo = DEFAULT_TIMEZONE
+    timezone: datetime.tzinfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE))
 
 
 def read_config_file(path: Path) -> ConfigFile:
@@ -155,7 +164,7 @@ def read_config_file(path: Path) -> ConfigFile:
         raise ValueError("A list channel (in some \"list_in\") can't have an entry of its own: "
                          + ", ".join(map(str, both)))
     return ConfigFile(channels, read_pat_emotes(str(path), raw.get("pat_emotes", list(DEFAULT_PAT_EMOTES))),
-                      read_timezone(str(path), raw["timezone"]) if "timezone" in raw else DEFAULT_TIMEZONE)
+                      read_timezone(str(path), raw.get("timezone", DEFAULT_TIMEZONE)))
 
 
 @dataclass(frozen=True)
@@ -166,7 +175,7 @@ class Config:
     history_limit: int | None = None
     keep_seconds: float = 2 * 3600  # how long an event stays listed after it starts
     pat_emotes: tuple[str, ...] = DEFAULT_PAT_EMOTES  # reacting with one to a bot message gets a happy noise back
-    timezone: ZoneInfo = DEFAULT_TIMEZONE  # for the dates in thread names
+    timezone: datetime.tzinfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE))  # for thread names' dates
 
     def lists(self) -> dict[int, tuple[int, ...]]:
         """List channel -> the source channels it collects, in the order they appear in the config."""

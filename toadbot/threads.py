@@ -35,16 +35,17 @@ DATE_SEPARATOR = " | "
 NO_THREAD_MEMORY = 1000  # posts known to have no thread, so reactions to chat messages cost one lookup each
 
 
-def thread_name(text: str, zone: datetime.tzinfo) -> str:
+def thread_name(message: discord.Message, zone: datetime.tzinfo) -> str:
     """The thread's name: the post's first line that says something, as plain text (thread names show markup raw),
     then the event's date, e.g. "Raid night | Fri Dec 12".
 
     Timestamps and mentions are dropped, custom emotes become :name:, and markdown symbols go. The date is the
-    earliest timestamp's (as in the list, "<start> - <end>" goes by the start) in `zone`; a post with none (an
-    "on fill" post) gets no date.
+    start the list shows, in `zone`: an "on fill" post, listed as such even if it has a timestamp, gets no date.
     """
-    stamps = [int(s) for s in TIMESTAMP_RE.findall(text)]
-    suffix = DATE_SEPARATOR + event_date(min(stamps), zone) if stamps else ""
+    text = message_text(message)
+    entry = extract_entry(message, 1)
+    date = event_date(entry.timestamp, zone) if entry is not None and not entry.on_fill else None
+    suffix = DATE_SEPARATOR + date if date else ""
     title = DEFAULT_THREAD_NAME
     for line in make_preview(text, max_lines=10, width=1000).splitlines():
         line = TIMESTAMP_RE.sub("", line)
@@ -60,9 +61,14 @@ def thread_name(text: str, zone: datetime.tzinfo) -> str:
     return title + suffix
 
 
-def event_date(timestamp: int, zone: datetime.tzinfo) -> str:
-    """'Fri Dec 12': the day in `zone`, with no zero padding."""
-    when = datetime.datetime.fromtimestamp(timestamp, zone)
+def event_date(timestamp: int, zone: datetime.tzinfo) -> str | None:
+    """'Fri Dec 12': the day in `zone`, with no zero padding. None for a timestamp Python can't place: Discord takes
+    `<t:...>` far past the year 9999 (ValueError), past the platform's time_t (OverflowError), and Windows refuses
+    some (OSError)."""
+    try:
+        when = datetime.datetime.fromtimestamp(timestamp, zone)
+    except (ValueError, OverflowError, OSError):
+        return None
     return f"{when:%a %b} {when.day}"
 
 
@@ -120,7 +126,7 @@ class ThreadChannel:
         if not opens_thread(message) or not self.check():
             return
         try:
-            thread = await message.create_thread(name=thread_name(message_text(message), self.zone),
+            thread = await message.create_thread(name=thread_name(message, self.zone),
                                                  auto_archive_duration=AUTO_ARCHIVE_MINUTES)
         except discord.HTTPException as e:  # e.g. someone, or another bot, opened one first
             log.warning("[%s] Couldn't open a thread on %s: %s", self.label, message.jump_url, e)

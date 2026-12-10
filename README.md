@@ -54,9 +54,9 @@ in one of its sources), the bot logs it and keeps retrying while the other lists
 
 Turned on with `"threads"`, in any channel, listed or not. When an event post is sent there, the bot opens
 a thread on it, named after the post's first line and the event's date, e.g. "Raid night | Fri Dec 12",
-and adds whoever posted it. The date is in the [`"timezone"`](#configuration) setting's time zone, the US west
-coast's by default; an "on fill" post with no timestamp gets no date, and changing the setting doesn't rename
-existing threads. Forwards don't get a thread, nor do posts that existed before the bot started or that only
+and adds whoever posted it. The date is the start the event list shows, in the [`"timezone"`](#configuration)
+setting's time zone, the US west coast's by default; a post listed as "on fill" gets no date, and changing the
+setting doesn't rename existing threads. Forwards don't get a thread, nor do posts that existed before the bot started or that only
 become event posts when edited. If the poster is a bot (an event bot), the thread is opened but nobody is
 added. The thread archives after a week without activity, Discord's longest.
 

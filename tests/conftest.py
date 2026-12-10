@@ -8,6 +8,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
+from zoneinfo import ZoneInfo
 
 import discord
 
@@ -90,7 +91,7 @@ def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1
 
 def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None, thread_channels=None,
                pat_emotes=("ToadPat",), forward_channels=(), close_channels=(), manage_messages=True,
-               timezone=DEFAULT_TIMEZONE):
+               timezone=ZoneInfo(DEFAULT_TIMEZONE)):
     """A built ToadBot for (source, list) pairs, configured as in config.json.
 
     Signup reactions and threads are on in `reaction_channels` and `thread_channels`, or in every source when
