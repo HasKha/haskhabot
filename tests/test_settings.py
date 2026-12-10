@@ -38,20 +38,25 @@ def test_valid_file(load):
         {"id": 3, "list_in": [4]},
         {"id": 5, "signup_reactions": True, "threads": False},
         {"id": 6, "threads": True},
-        {"id": 7, "delete_past_forwards": True},
+        {"id": 7, "delete_past_forwards": True, "close_past_threads": 4.5},
+        {"id": 8, "threads": True, "delete_past_forwards": 3, "close_past_threads": True},
+        {"id": 9, "close_past_threads": False, "delete_past_forwards": 1},
     ])
     assert channels == (
         ChannelConfig(1, "scheduling", (2, 4), signup_reactions=True, threads=True),
         ChannelConfig(3, list_in=(4,)),
         ChannelConfig(5, signup_reactions=True),
         ChannelConfig(6, threads=True),
-        ChannelConfig(7, delete_past_forwards=True),
+        ChannelConfig(7, delete_past_forwards=2, close_past_threads=4.5),  # true: the default hours
+        ChannelConfig(8, threads=True, delete_past_forwards=3, close_past_threads=4),
+        ChannelConfig(9, delete_past_forwards=1),
     )
     config = Config("x", channels)
     assert config.lists() == {2: (1,), 4: (1, 3)}  # a source can feed several lists, a list collect several sources
     assert config.channels_with("signup_reactions") == (1, 5)
-    assert config.channels_with("threads") == (1, 6)
-    assert config.channels_with("delete_past_forwards") == (7,)
+    assert config.channels_with("threads") == (1, 6, 8)
+    assert config.hours("delete_past_forwards") == {7: 2, 8: 3, 9: 1}
+    assert config.hours("close_past_threads") == {7: 4.5, 8: 4}
 
 
 @pytest.mark.parametrize("data, message", [
@@ -61,6 +66,7 @@ def test_valid_file(load):
     ([{"id": 1, "list_in": [2, 2]}], "names a channel more than once"),
     ([{"id": 1}], "entry 1 turns nothing on"),
     ([{"id": 1, "threads": False, "list_in": []}], "entry 1 turns nothing on"),
+    ([{"id": 1, "delete_past_forwards": False}], "entry 1 turns nothing on"),
 ])
 def test_invalid_combinations(load, data, message):
     with pytest.raises(ValueError, match=message):
@@ -77,7 +83,12 @@ def test_invalid_combinations(load, data, message):
     ([{"id": 1, "list_in": ["2"]}], '"list_in" must be a list of integer'),
     ([{"id": 1, "threads": "yes"}], '"threads" must be true or false'),
     ([{"id": 1, "signup_reactions": 1}], '"signup_reactions" must be true or false'),
-    ([{"id": 1, "delete_past_forwards": "yes"}], '"delete_past_forwards" must be true or false'),
+    ([{"id": 1, "delete_past_forwards": "yes"}], '"delete_past_forwards" must be a number of hours .* like 2'),
+    ([{"id": 1, "delete_past_forwards": 0}], '"delete_past_forwards" must be a number of hours'),
+    ([{"id": 1, "close_past_threads": -4}], '"close_past_threads" must be a number of hours .* like 4'),
+    ([{"id": 1, "close_past_threads": "4"}], '"close_past_threads" must be a number of hours'),
+    ([{"id": 1, "close_past_threads": float("nan")}], '"close_past_threads" must be a number of hours'),
+    ([{"id": 1, "delete_past_forwards": float("inf")}], '"delete_past_forwards" must be a number of hours'),
     ([{"id": 1, "name": 5, "threads": True}], '"name" must be text'),
 ])
 def test_invalid_entries(load, data, message):

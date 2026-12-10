@@ -10,9 +10,13 @@ from conftest import (
     send,
 )
 
+from toadbot import threads
+from toadbot.settings import HOURS_DEFAULTS
 from toadbot.threads import AUTO_ARCHIVE_MINUTES, DEFAULT_THREAD_NAME, THREAD_NAME_LIMIT, thread_name
 
 FORWARD = NS(type=discord.MessageReferenceType.forward, jump_url="https://discord.test/orig")
+START = 1790000000  # EVENT's start
+AFTER_CLOSING = START + HOURS_DEFAULTS["close_past_threads"] * 3600 + 1  # just past when its thread is closed
 
 
 # --- naming ---
@@ -142,12 +146,13 @@ def react(client, post_id=5, user_id=8, bot=False, channel_id=1):
     asyncio.run(client.on_raw_reaction_add(payload))
 
 
-def post_with_thread(content=EVENT, channel_id=1, **thread_options):
-    """A client with threads on in `channel_id`, whose post 5 says `content` and has a thread, cached in the client.
+def post_with_thread(content=EVENT, channel_id=1, close=False, **thread_options):
+    """A client with threads on in `channel_id` (and past threads closed if `close`), whose post 5 says `content` and
+    has a thread, cached in the client.
 
     Returns the client, its channels, the thread, and the posts channel_id serves (delete one to simulate that).
     """
-    client, channels = client_for((1, 2), thread_channels=(channel_id,))
+    client, channels = client_for((1, 2), thread_channels=(channel_id,), close_channels=(channel_id,) if close else ())
     posts = {5: fake_message(content, mid=5, channel_id=channel_id)}
 
     async def fetch_message(message_id):
@@ -226,3 +231,20 @@ def test_a_failure_to_add_someone_is_logged(caplog):
     with caplog.at_level(logging.WARNING, logger="toadbot"):
         react(client)
     assert "Couldn't add 8 to the thread 5" in caplog.text
+
+
+def test_where_past_threads_are_closed_reacting_after_the_event_doesnt_reopen_it(monkeypatch):
+    monkeypatch.setattr(threads.time, "time", lambda: AFTER_CLOSING)
+    client, channels, open_thread, _ = post_with_thread(close=True)
+    react(client)
+    assert open_thread.added == [8]  # still open (someone talked in it since): joining it is harmless
+
+    closed = FakeThread(5, 1, archived=True)
+    del channels[5]
+
+    async def fetch_channel(channel_id):
+        return closed
+
+    client.fetch_channel = fetch_channel
+    react(client, user_id=9)
+    assert closed.archived and closed.added == []

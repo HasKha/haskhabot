@@ -3,6 +3,8 @@ added to it.
 
 The bot opens the thread when the post is sent and adds the poster. Whoever reacts to an event post later (to
 sign up, or any other reaction) is added to its thread, whoever opened it. The channel needn't be listed anywhere.
+
+Where past threads are closed too (closing.py), reacting after the event doesn't reopen its closed thread.
 """
 
 from __future__ import annotations
@@ -10,9 +12,11 @@ from __future__ import annotations
 import collections
 import logging
 import re
+import time
 
 import discord
 
+from .closing import close_at
 from .events import TIMESTAMP_RE, extract_entry, forwarded_from, make_preview, message_text
 
 log = logging.getLogger("toadbot")
@@ -52,9 +56,10 @@ def opens_thread(message: discord.Message) -> bool:
 class ThreadChannel:
     """Event threads in one channel. One per channel, however many lists it feeds."""
 
-    def __init__(self, client: discord.Client, channel_id: int):
+    def __init__(self, client: discord.Client, channel_id: int, close_after_hours: float | None = None):
         self.client = client
         self.channel_id = channel_id
+        self.close_after_hours = close_after_hours  # "close_past_threads" in this channel, None when off
         self.label = str(channel_id)
         self.state = "ok"  # last known state: "ok", "no permission" or "not found"
         # Posts whose thread lookup found none, most recent last. A thread opened later is in the client's cache,
@@ -130,8 +135,13 @@ class ThreadChannel:
         except discord.HTTPException as e:
             log.warning("[%s] Couldn't read %s: %s", self.label, post_id, e)
             return
-        if extract_entry(post, 1) is not None:  # not a thread someone opened on a chat message
-            await self.add(thread, user)
+        if extract_entry(post, 1) is None:  # a thread someone opened on a chat message
+            return
+        if thread.archived and self.close_after_hours is not None:
+            at = close_at(post, self.close_after_hours * 3600)
+            if at is not None and at <= time.time():
+                return  # the event is over: its thread stays closed
+        await self.add(thread, user)
 
     async def add(self, thread: discord.Thread, user: discord.abc.Snowflake) -> None:
         try:

@@ -12,7 +12,8 @@ below work on those.
 | [Event list](#event-list) | Keeps a sorted list of upcoming events (posts with a Discord timestamp) in another channel. |
 | [Event threads](#event-threads) | Opens a thread on each new event post, with the poster and everyone who reacts added to it. |
 | [Signup reactions](#signup-reactions) | Reacts to each new event post with the emotes in it, so people can click one to sign up for that role. |
-| [Past forwards](#past-forwards) | Deletes forwarded event posts 2 hours after the event starts. |
+| [Past forwards](#past-forwards) | Deletes forwarded event posts some hours (2 by default) after the event starts. |
+| [Past threads](#past-threads) | Closes the thread on each event post some hours (4 by default) after the event starts. |
 | [`/listsignups`](#listsignups) | In an event's thread: who signed up for each role. |
 | [`/pingchosen`](#pingchosen) | In an event's thread: pings the people the host chose for each role. |
 | [`/remind`](#remind) | In an event's thread: does the same some minutes before the event starts. |
@@ -59,8 +60,9 @@ that existed before the bot started or that only become event posts when edited.
 activity, Discord's longest.
 
 When someone reacts to an event post in that channel that has a thread, with any emote, the bot adds them
-to the thread, whoever opened it. A thread archived for inactivity is reopened to add them. The bot's own
-reactions and other bots' don't count.
+to the thread, whoever opened it. A thread archived for inactivity is reopened to add them, unless the channel
+closes [past threads](#past-threads) and the time to close it has passed. The bot's own reactions and other bots'
+don't count.
 
 This needs the **Create Public Threads** and **Send Messages in Threads** permissions in each of these
 channels. Without them the bot logs one warning, doesn't open threads or add anyone, and keeps everything
@@ -82,21 +84,38 @@ permission is granted.
 
 ### Past forwards
 
-Turned on with `"delete_past_forwards"`, in any channel, listed or not. A forwarded event post there is
-deleted 2 hours after the event starts (its earliest timestamp, as in the [event list](#event-list)), so
-the channel keeps only the forwards still worth reading. A forward of an event that started over 2 hours
-earlier is deleted as soon as it's posted.
+Turned on with `"delete_past_forwards"`, in any channel, listed or not: its value is the number of hours,
+like `2` (or `1.5`), and `true` means 2. A forwarded event post there is deleted that many hours after the event
+starts (its earliest timestamp, as in the [event list](#event-list)), so the channel keeps only the forwards
+still worth reading. A forward of an event that started longer ago is deleted as soon as it's posted.
 
 Only forwards with a timestamp are deleted: the channel's own posts, "on fill" forwards (no start time to
 count from) and forwards that aren't event posts stay. On startup, and when it gets its permissions back,
 the bot scans the channel (up to `HISTORY_LIMIT` messages) and deletes the forwards whose time passed
-while it was off or couldn't see them. A deleted forward also leaves the event list then: with the default
-`KEEP_AFTER_START_HOURS` of 2, that's when the list drops it anyway. A longer setting doesn't keep deleted
-forwards listed.
+while it was off or couldn't see them. A deleted forward also leaves the event list then: with 2 hours and the
+default `KEEP_AFTER_START_HOURS` of 2, that's when the list drops it anyway. A longer `KEEP_AFTER_START_HOURS`
+doesn't keep deleted forwards listed.
 
 This needs the **Manage Messages** permission in each of these channels (to delete other people's posts).
 Without it the bot logs one warning, deletes nothing, and keeps everything else working; it notices within a
 minute when it's granted, and deletes what's due then.
+
+### Past threads
+
+Turned on with `"close_past_threads"`, in any channel, listed or not: its value is the number of hours, like
+`4` (or `4.5`), and `true` means 4. The thread on an event post there is closed (archived) that many hours after
+the event starts (its earliest timestamp, as in the [event list](#event-list)), so the channel's list of threads
+keeps only the events still to come. Usually that's the thread the bot opened with
+[event threads](#event-threads) on.
+
+Anyone can still read a closed thread, and a message in it reopens it as usual: the bot leaves a thread opened or
+reopened after its closing time alone. A new start time edited into the post moves the closing with it. Forwards'
+threads and "on fill" events (no start time to count from) are left open: they archive after a week without
+activity, like any other thread. On startup, the bot closes the open threads whose time passed while it was off.
+
+The bot closes the threads it opened. Threads someone else opened on an event post (another bot, or a person on a
+post from before the bot started) are closed too if it has **Manage Threads** in the channel; otherwise they're
+left open, with a line in the log.
 
 ### Commands
 
@@ -205,7 +224,7 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
 {
   "channels": [
     {"id": 111111111111111111, "name": "scheduling", "list_in": [222222222222222222, 444444444444444444],
-     "signup_reactions": true, "threads": true, "delete_past_forwards": true},
+     "signup_reactions": true, "threads": true, "delete_past_forwards": 2, "close_past_threads": 4},
     {"id": 333333333333333333, "name": "partner-events", "list_in": [444444444444444444]},
     {"id": 555555555555555555, "name": "fills", "signup_reactions": true, "threads": true}
   ],
@@ -220,10 +239,12 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
 | `list_in` | List channels to list this channel's event posts in ([Event list](#event-list)). |
 | `signup_reactions` | `true` to react to event posts with their emotes ([Signup reactions](#signup-reactions)). |
 | `threads` | `true` to open a thread on each event post ([Event threads](#event-threads)). |
-| `delete_past_forwards` | `true` to delete forwarded event posts 2 hours after they start ([Past forwards](#past-forwards)). |
+| `delete_past_forwards` | Hours after the event starts to delete forwarded event posts, like `2`; `true` means 2 ([Past forwards](#past-forwards)). |
+| `close_past_threads` | Hours after the event starts to close the thread on an event post, like `4`; `true` means 4 ([Past threads](#past-threads)). |
 
 Every channel feature is off unless the entry turns it on, and an entry must turn at least one on. Above,
-`scheduling` is listed in two lists, gets reactions and threads, and has its past forwards deleted;
+`scheduling` is listed in two lists, gets reactions and threads, has its past forwards deleted after 2 hours
+and its threads closed after 4;
 `partner-events` is only listed, in the second list, which combines both channels; `fills` isn't listed
 anywhere but gets reactions and threads.
 
@@ -295,6 +316,7 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 | Event threads | `threads.py` (opening a thread on a new event post, adding the people who react) | `test_threads.py` |
 | Signup reactions, `/listsignups` | `signups.py` (signup emotes, reacting, the tally) | `test_signups.py` |
 | Past forwards | `forwards.py` (forwards waiting for their time, deleting them) | `test_forwards.py` |
+| Past threads | `closing.py` (event posts waiting for their time, closing their threads) | `test_closing.py` |
 | `/pingchosen` | `chosen.py` (who the host chose, read from the post) | `test_chosen.py` |
 | `/remind`, `/remindme` | `reminders.py` (pending reminders and when they fire) | `test_reminders.py` |
 | Pats | `pats.py` (answering a pat on the bot's messages) | `test_pats.py` |

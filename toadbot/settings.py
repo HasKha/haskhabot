@@ -6,6 +6,7 @@ Relative paths, including the defaults, are relative to the working directory.
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from dataclasses import dataclass
@@ -18,7 +19,10 @@ from .pats import emote_keys
 CONFIG_KEYS = ("channels", "pat_emotes")
 DEFAULT_PAT_EMOTES = ("ToadPat",)
 # Each turns a feature on in the channel.
-FEATURE_KEYS = ("list_in", "signup_reactions", "threads", "delete_past_forwards")
+FEATURE_KEYS = ("list_in", "signup_reactions", "threads", "delete_past_forwards", "close_past_threads")
+# Features given as hours after the event starts, and the hours `true` stands for. Two hours is when the event list
+# drops an event by default (KEEP_AFTER_START_HOURS); threads stay open longer, for talk after the event.
+HOURS_DEFAULTS = {"delete_past_forwards": 2, "close_past_threads": 4}
 CHANNEL_KEYS = ("id", "name", *FEATURE_KEYS)
 OLD_KEYS = ("mappings", "reaction_channels")  # the format before "channels"
 
@@ -32,7 +36,9 @@ class ChannelConfig:
     list_in: tuple[int, ...] = ()  # list channels this channel's event posts are listed in
     signup_reactions: bool = False
     threads: bool = False
-    delete_past_forwards: bool = False
+    # Hours after the event starts, or None when off.
+    delete_past_forwards: float | None = None
+    close_past_threads: float | None = None
 
 
 def check_keys(where: str, item: dict, allowed: tuple[str, ...]) -> None:
@@ -41,6 +47,20 @@ def check_keys(where: str, item: dict, allowed: tuple[str, ...]) -> None:
     if unknown:
         raise ValueError(f"{where}: unknown key {', '.join(map(json.dumps, unknown))} "
                          f"(expected {', '.join(map(json.dumps, allowed))})")
+
+
+def read_hours(where: str, item: dict, key: str) -> float | None:
+    """A feature given as hours after the event starts: None when off (left out or false), `true` for its default."""
+    value = item.get(key, False)
+    if value is False:
+        return None
+    if value is True:
+        return float(HOURS_DEFAULTS[key])
+    # type(), not isinstance: bool is an int. isfinite: json.loads accepts NaN and Infinity.
+    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+        raise ValueError(f'{where}: "{key}" must be a number of hours after the event starts, like '
+                         f'{HOURS_DEFAULTS[key]} (or true for {HOURS_DEFAULTS[key]})')
+    return float(value)
 
 
 def read_channel(where: str, item) -> ChannelConfig:
@@ -57,12 +77,13 @@ def read_channel(where: str, item) -> ChannelConfig:
         raise ValueError(f'{where}: "list_in" must be a list of integer channel IDs (no quotes)')
     if len(set(list_in)) < len(list_in):
         raise ValueError(f'{where}: "list_in" names a channel more than once')
-    for key in ("signup_reactions", "threads", "delete_past_forwards"):
+    for key in ("signup_reactions", "threads"):
         if type(item.get(key, False)) is not bool:
             raise ValueError(f'{where}: "{key}" must be true or false')
     channel = ChannelConfig(item["id"], name, tuple(list_in), item.get("signup_reactions", False),
-                            item.get("threads", False), item.get("delete_past_forwards", False))
-    if not (channel.list_in or channel.signup_reactions or channel.threads or channel.delete_past_forwards):
+                            item.get("threads", False), read_hours(where, item, "delete_past_forwards"),
+                            read_hours(where, item, "close_past_threads"))
+    if not any(getattr(channel, key) for key in FEATURE_KEYS):
         raise ValueError(f"{where} turns nothing on: give it {', '.join(map(json.dumps, FEATURE_KEYS))}")
     return channel
 
@@ -139,9 +160,12 @@ class Config:
         return {list_id: tuple(sources) for list_id, sources in lists.items()}
 
     def channels_with(self, feature: str) -> tuple[int, ...]:
-        """The channels where a feature ("signup_reactions", "threads" or "delete_past_forwards") is on, in config
-        order."""
+        """The channels where a feature (a key in FEATURE_KEYS but "list_in") is on, in config order."""
         return tuple(c.id for c in self.channels if getattr(c, feature))
+
+    def hours(self, feature: str) -> dict[int, float]:
+        """Channel -> its hours, for the channels where a feature given in hours (HOURS_DEFAULTS) is on."""
+        return {c.id: getattr(c, feature) for c in self.channels if getattr(c, feature)}
 
 
 def load_config() -> Config:
